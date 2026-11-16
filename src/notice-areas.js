@@ -3,6 +3,7 @@ import regionIndex from "../public/app/regions/index.json" with { type: "json" }
 const key = (label) => label.replace(/\s+/g, "");
 const areas = new Map();
 const byDistrict = new Map();
+const officialAreas = new Set();
 
 function addArea(label, province, district, center) {
   const areaKey = key(label);
@@ -19,10 +20,20 @@ function addArea(label, province, district, center) {
 }
 
 for (const { province, district, center } of regionIndex.regions) {
+  officialAreas.add(key(province) + "|" + key(district));
   addArea(province, province, "", center);
   addArea(province + " " + district, province, district, center);
   const city = district.match(/^(.+?시)\s*.+구$/)?.[1];
   if (city) addArea(province + " " + city, province, city, center);
+}
+
+export function isOfficialArea(province, district) {
+  return officialAreas.has(key(province) + "|" + key(district));
+}
+
+export function noticeMatchesArea(item, province, district) {
+  const region = key(item.region || "");
+  return region.includes(key(province)) && region.includes(key(district));
 }
 
 function representativePoint(centers) {

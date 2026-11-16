@@ -319,6 +319,29 @@ svg.icon {
 .filters input::placeholder {
   color: var(--tone-21);
 }
+.related-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-basis: 100%;
+  margin-top: -6px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.related-search button {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--tone-8);
+  color: var(--blue);
+  padding: 3px 9px;
+  line-height: 1.4;
+  font-size: inherit;
+}
+.related-search button:hover {
+  background: var(--tone-10);
+}
 .result-heading {
   display: flex;
   align-items: center;
@@ -1367,6 +1390,12 @@ a.skip-link{color:var(--ink);background:var(--paper)}.map-caption{color:var(--mu
 }
 .local-directory {
   margin-top: 36px;
+}
+.neighborhood-latest {
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--tone-8);
 }
 .local-directory .result-heading {
   align-items: center;

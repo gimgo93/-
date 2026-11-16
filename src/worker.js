@@ -1,6 +1,7 @@
 import { getCatalog, readPublicFeed } from "./catalog.js";
 import { validateFeedback } from "./policy-tools.js";
 import { findLocalNotice, localNotices, readLatestNotices } from "./policy-directory.js";
+import { isOfficialArea } from "./notice-areas.js";
 const securityHeaders = {
   "Content-Security-Policy":
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://tile.openstreetmap.org; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'",
@@ -45,8 +46,18 @@ async function api(request, env, url, ctx) {
   const catalog = getCatalog();
   if (url.pathname === "/app/api/policies" && request.method === "GET")
     return json({ ...catalog, localNotices });
-  if (url.pathname === "/app/api/local-notices" && request.method === "GET")
-    return json(await readLatestNotices(ctx, { refresh: url.searchParams.get("refresh") === "1" }));
+  if (url.pathname === "/app/api/local-notices" && request.method === "GET") {
+    const province = url.searchParams.get("province") || "";
+    const district = url.searchParams.get("district") || "";
+    if (!!province !== !!district || (province && !isOfficialArea(province, district)))
+      return json({ error: "시·군·구 선택을 확인해 주세요" }, 400);
+    return json(await readLatestNotices(ctx, {
+      refresh: url.searchParams.get("refresh") === "1",
+      db: env.APP_DB,
+      province,
+      district,
+    }));
+  }
   const noticeId = url.pathname.match(/^\/app\/api\/local-notices\/(local-\d{1,12})$/)?.[1];
   if (noticeId && request.method === "GET") {
     const notice = await findLocalNotice(noticeId, ctx);
@@ -179,6 +190,11 @@ async function api(request, env, url, ctx) {
   return json(feedbackReceipt(row), 201);
 }
 export default {
+  scheduled(_controller, env = {}, ctx) {
+    const refresh = readLatestNotices(ctx, { refresh: true, db: env.APP_DB });
+    if (ctx?.waitUntil) ctx.waitUntil(refresh);
+    else return refresh;
+  },
   async fetch(request, env = {}, ctx) {
     const url = new URL(request.url);
     if (url.pathname !== "/app" && !url.pathname.startsWith("/app/"))

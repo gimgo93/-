@@ -4,6 +4,9 @@ import fs from "node:fs/promises";
 import { getCatalog, parseFeed } from "../src/catalog.js";
 import { validateFeedback } from "../src/policy-tools.js";
 import { localNoticePolicy, parseLocalNotices } from "../src/local-notices.js";
+import { readLatestNotices } from "../src/policy-directory.js";
+import { relatedSearchTerms } from "../public/app/search-suggestions.js";
+import { comparePolicies, policyTimeRank } from "../public/app/policy-ranking.js";
 import {
   inGeometry,
   findRegion,
@@ -22,6 +25,91 @@ test("local notices retain official IDs and dates and reject unrelated rows", ()
     reference: "제2026-12호", publishedAt: "2026-11-06",
   }]);
   assert.equal(localNoticePolicy(rows[0]).sourceUrl, "https://opinion.lawmaking.go.kr/gcom/sgLmPp/42");
+});
+
+test("area notice refresh is local, cached briefly, and force refresh bypasses storage", async () => {
+  let fetches = 0;
+  let snapshot = null;
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return sql.startsWith("SELECT")
+            ? { first: async () => snapshot }
+            : { run: async () => { snapshot = { payload_json: values[1] }; } };
+        },
+      };
+    },
+  };
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    fetches++;
+    assert.match(String(url), /lsNm=%EA%B9%80%EC%B2%9C%EC%8B%9C/);
+    return new Response('<table><tr>' +
+      '<td data-th="입법예고명"><a href="/gcom/sgLmPp/42">시민 조례안</a></td>' +
+      '<td data-th="자치단체">경상북도 김천시</td><td data-th="공고번호">제2026-12호</td>' +
+      '<td data-th="공고일자">2026. 11. 6.</td></tr></table>', { status: 200 });
+  };
+  try {
+    const area = { province: "경상북도", district: "김천시", db };
+    const first = await readLatestNotices(null, { ...area, refresh: true });
+    const cached = await readLatestNotices(null, area);
+    assert.equal(first.scope, "local");
+    assert.equal(first.items[0].region, "경상북도 김천시");
+    assert.deepEqual(cached.items, first.items);
+    assert.equal(fetches, 1);
+    await readLatestNotices(null, { ...area, refresh: true });
+    assert.equal(fetches, 2);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test("hourly scheduled handler refreshes the nationwide official notice snapshot", async () => {
+  let snapshot = null;
+  let scheduledTask;
+  const db = {
+    prepare(sql) {
+      return {
+        bind(...values) {
+          return sql.startsWith("SELECT")
+            ? { first: async () => snapshot }
+            : { run: async () => { snapshot = { payload_json: values[1] }; } };
+        },
+      };
+    },
+  };
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    assert.equal(String(url), "https://opinion.lawmaking.go.kr/gcom/sgLmPp/list");
+    return new Response('<table><tr>' +
+      '<td data-th="입법예고명"><a href="/gcom/sgLmPp/43">전국 조례안</a></td>' +
+      '<td data-th="자치단체">경기도</td><td data-th="공고번호">제2026-13호</td>' +
+      '<td data-th="공고일자">2026. 11. 6.</td></tr></table>', { status: 200 });
+  };
+  try {
+    worker.scheduled({}, { APP_DB: db }, { waitUntil: (task) => { scheduledTask = task; } });
+    await scheduledTask;
+    const saved = JSON.parse(snapshot.payload_json);
+    assert.equal(saved.scope, "nationwide");
+    assert.equal(saved.items[0].id, "local-43");
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test("policy ordering uses explicit time windows and curated related terms", () => {
+  assert.equal(policyTimeRank({ deadlineAt: "2026-11-20" }, "2026-11-16"), 0);
+  assert.equal(policyTimeRank({ activeFrom: "2026-11-01", activeUntil: "2026-12-01" }, "2026-11-16"), 1);
+  assert.equal(policyTimeRank({ targetMonth: "2026-12" }, "2026-11-16"), 2);
+  assert.equal(policyTimeRank({ deadlineAt: "2026-11-01" }, "2026-11-16"), 5);
+  assert.equal(policyTimeRank({ publishedAt: "2026-11-15" }, "2026-11-16"), 3);
+  assert.deepEqual(relatedSearchTerms("돌봄"), ["복지", "어르신", "아동", "양육"]);
+  assert.ok(relatedSearchTerms("청년정책").includes("일자리"));
+  const national = { reviewKey: "mois-130555", publishedAt: "2026-10-28" };
+  const local = { reviewKey: "gg-pine-20261027", publishedAt: "2026-10-27" };
+  const home = { province: "경기도", label: "경기도 가평군 가평읍" };
+  assert.ok(comparePolicies(local, national, home, (a, b) => b.publishedAt.localeCompare(a.publishedAt)) < 0);
 });
 
 test("reviewed official policies retain provenance and have no invented opinion metrics", () => {

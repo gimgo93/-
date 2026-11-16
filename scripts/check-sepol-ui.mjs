@@ -62,6 +62,20 @@ try {
     await page.$eval("#neighborhood-bar", (e) => e.textContent),
     /율곡동/,
   );
+  assert.match(await page.$eval("#latest-notice-list", (e) => e.textContent), /김천시 최신 입법예고/);
+  assert.match(await page.$eval("#latest-notice-list .local-notice", (e) => e.textContent), /경상북도 김천시/);
+  assert.equal(await page.$eval("#latest-notice-list", (element) =>
+    !!(element.compareDocumentPosition(document.querySelector(".policy-grid")) & Node.DOCUMENT_POSITION_FOLLOWING),
+  ), true);
+  const refreshed = page.waitForRequest((request) =>
+    new URL(request.url()).searchParams.get("refresh") === "1",
+  );
+  await page.click("[data-action=refresh-local-notices]");
+  await refreshed;
+  await page.waitForFunction(() =>
+    document.querySelector("[data-action=refresh-local-notices]")?.disabled === false,
+  );
+  results.push("동네 맞춤 최신 공고와 ‘새로 확인’ 원본 재조회");
   results.push("시·도/시군구/동 직접 선택·맞춤 정책·새로고침 저장");
   await page.click("[data-action=toggle-local]");
   assert.equal(await page.$$(".policy-card").then((a) => a.length), 12);
@@ -107,7 +121,17 @@ try {
   );
   await page.click("nav [data-view=discover]");
   await page.waitForSelector("#latest-notice-list .local-notice");
-  assert.equal(await page.$$("main input[type=search]").then((fields) => fields.length), 1);
+  assert.equal(await page.$$("main input[type=search]").then((fields) => fields.length), 2);
+  await page.type("#policy-search", "돌봄");
+  await page.waitForSelector('.related-search [data-search-term="복지"]');
+  await page.click('.related-search [data-search-term="복지"]');
+  assert.equal(await page.$eval("#policy-search", (input) => input.value), "복지");
+  await page.$eval("#policy-search", (input) => {
+    input.value = "";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await page.waitForFunction(() => !document.querySelector(".related-search"));
+  results.push("관리형 연관 검색어 추천과 선택 검색");
   assert.equal(await page.$(".hero-facts"), null);
   assert.equal(await page.$eval(".site-footer span", (e) => e.textContent), "정책 제안 & 정책 비교");
   await page.type("#local-notice-search", "가평");

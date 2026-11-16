@@ -62,6 +62,11 @@ export async function fetchLocalNotices(query = "") {
   return parseLocalNotices(await readHTML(LOCAL_NOTICE_SOURCE + "/list" + query));
 }
 
+export async function fetchLocalNoticesForArea(district) {
+  const query = "?lsNm=" + encodeURIComponent(district);
+  return fetchLocalNotices(query);
+}
+
 export async function fetchLocalNotice(id) {
   const number = localNoticeNumber(id);
   if (!number) return null;

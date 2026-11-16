@@ -76,6 +76,11 @@ GitHub push만으로 자동 배포되지는 않습니다. 배포 명령은 앱 W
 기존의 정확히 같은 라우트가 있으면 소유 Worker를 확인한 뒤 교체 여부를 결정하세요.
 `workers.dev`와 공개 preview URL은 기본적으로 비활성화했습니다.
 
+`wrangler.jsonc`의 Cron Trigger는 매시간 공식 지방 입법예고 최신 목록을 조회해
+`public_source_snapshots`에 저장합니다. 첫 적용 시 `migrations/0006_public_source_snapshots.sql`
+을 포함한 D1 원격 마이그레이션을 먼저 실행해야 합니다. 동네별 목록은 방문 요청에서
+선택한 시·군·구 기준으로 조회하고 10분간 D1에서 재사용합니다.
+
 ## 게시 후 확인
 
 1. `/app`가 `/app/`로 이동하고 모아 화면, CSS·스크립트·아이콘이 반환되는지 확인합니다.
