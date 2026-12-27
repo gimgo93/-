@@ -177,7 +177,7 @@ function filters() {
     .join("")}</select></label>${suggestions.length ? `<div class="related-search" aria-label="관련 검색어"><span>함께 찾기</span>${suggestions.map((term) => `<button type="button" data-search-term="${esc(term)}">${esc(term)}</button>`).join("")}</div>` : ""}</div>`;
 }
 const tones = { 환경:"env", 의료:"health", 교통:"culture", 복지:"welfare", "산업·일자리":"economy", 교육:"urban" };
-let areaFilter = "전체", searchType = "all", reviewedLimit = 4;
+let areaFilter = "전체", searchType = "all";
 const savedNotices = new Map();
 const allNotices = () => [...new Map([...(state.catalog.localNotices || []), ...(state.latestNotices?.items || []), ...savedNotices.values()].map(p=>[p.id,p])).values()];
 function comparisonRows() {
@@ -201,18 +201,27 @@ function card(p) {
       ${pin?`<button class="action-btn" data-map="${esc(pin)}">지도</button>`:notice?`<button class="action-btn" data-write="${esc(p.id)}">의견 남기기</button>`:`<button class="action-btn" data-detail="${esc(p.id)}">적용 범위</button>`}
     </div></article>`;
 }
-function discover() {
-  const home = neighborhood.current;
-  const rows = policies().filter(inNeighborhood).filter(p=>areaFilter==="전체"||p.region.includes(areaFilter))
+function featured() {
+  const home=neighborhood.current;
+  const ranked=policies().filter(inNeighborhood).filter(p=>areaFilter==="전체"||p.region.includes(areaFilter))
     .sort((a,b)=>comparePolicies(a,b,home,newestFirst));
+  if(!home||!localOnly) return ranked.slice(0,4);
+  const city=ranked.filter(p=>coverageFor(p,home).startsWith("같은"));
+  const local=state.catalog.localNotices.filter(p=>localNoticeRank(p)===0).sort(newestFirst);
+  if(!local.length) local.push(...(state.latestNotices?.items||[]).filter(p=>localNoticeRank(p)===0));
+  return [...city,...local,...ranked.filter(p=>!city.includes(p))].slice(0,4);
+}
+function discover() {
+  const home=neighborhood.current;
+  const rows=featured();
   $("#region-options").innerHTML = home ?
     `<button class="chip-btn" data-action="toggle-local">${localOnly?"전체 정책 보기":"우리 동네 기준으로 보기"}</button>` :
     ["전체","경기도","가평군","안산시","전국"].map(label=>`<button class="chip-btn ${label===areaFilter?"is-selected":""}" data-action="area" data-area="${label}">${label}</button>`).join("");
   const reviewed = `<section class="section-block" aria-labelledby="reviewed-heading">
-    <div class="section-header"><div class="section-title-wrap"><h2 class="section-title" id="reviewed-heading">검토한 정책 목록</h2>
+    <div class="section-header"><div class="section-title-wrap"><h2 class="section-title" id="reviewed-heading">검토한 정책${rows.some(p=>p.id.startsWith("local-"))?" · 지역 입법예고":""}</h2>
     <span class="section-sub">${home && localOnly ? esc(home.town) : areaFilter} 기준</span></div></div>
-    <div class="policy-grid" id="reviewedGrid">${rows.slice(0,reviewedLimit).map(card).join("")||"이 지역의 검토 정책이 없어요"}</div>
-    ${rows.length>reviewedLimit?'<button class="chip-btn more" data-action="more-reviewed">검토한 정책 더 보기</button>':""}</section>`;
+    <div class="policy-grid" id="reviewedGrid">${rows.map(card).join("")||"이 지역의 검토 정책이 없어요"}</div>
+</section>`;
   const latest = `    <section class="section-block" aria-labelledby="more-heading">
       <div class="section-header">
         <div class="section-title-wrap">
@@ -227,7 +236,7 @@ function discover() {
           <span>새로 확인</span>
         </button>
       </div><div id="latest-notice-list">${latestNoticeList()}</div></section>`;
-  return (home ? latest+reviewed : reviewed+latest)+`    <section class="section-block" aria-labelledby="search-heading">
+  return (reviewed+latest)+`    <section class="section-block" aria-labelledby="search-heading">
       <div class="search-panel">
         <div class="search-tabs" role="tablist">
           <button type="button" class="search-tab ${searchType==="all"?"is-active":""}" role="tab" aria-selected="${searchType==="all"}" data-action="tab" data-tab="all">통합검색</button>
@@ -447,25 +456,30 @@ function noticeCard(p, showMap = false) {
 
 function localNoticeList() {
   const q = state.localSearch.trim().toLowerCase();
-  const notices = searchType==="policy"?[]:allNotices().filter(p=>[p.region,p.mapArea?.label,p.title,p.reference].join(" ").toLowerCase().includes(q)).sort((a,b)=>localNoticeRank(a)-localNoticeRank(b)||newestFirst(a,b));
-  const reviewed = searchType==="notice"||(!q&&searchType==="all")?[]:policies().filter(p=>policyMatches(p,q));
+  const top=new Set(!q&&searchType==="all"?featured().map(p=>p.id):[]);
+  const notices = searchType==="policy"?[]:allNotices().filter(p=>!top.has(p.id)&&[p.region,p.mapArea?.label,p.title,p.reference].join(" ").toLowerCase().includes(q)).sort((a,b)=>localNoticeRank(a)-localNoticeRank(b)||newestFirst(a,b));
+  const reviewed = searchType==="notice"?[]:policies().filter(p=>!top.has(p.id)&&policyMatches(p,q));
+  const compact=!q&&searchType==="all";
+  const directory=compact?[...reviewed,...notices].sort(newestFirst):notices;
   const terms = relatedSearchTerms(q);
   return `${terms.length?`<div class="related-search">함께 찾기 ${terms.map(t=>`<button class="chip-btn" data-search-term="${esc(t)}">${esc(t)}</button>`).join(" ")}</div>`:""}
-    <div class="section-header"><div class="section-title-wrap"><h3 class="section-title">${q?"검색 결과":searchType==="policy"?"검토한 정책 목록":"전국 입법예고 목록"}</h3>
+    <div class="section-header"><div class="section-title-wrap"><h3 class="section-title">${q?"검색 결과":searchType==="policy"?"검토한 정책 목록":"전국 입법예고 목록 · 정책 포함"}</h3>
     <span class="section-sub" role="status">${reviewed.length+notices.length}건</span></div></div>
-    ${reviewed.length?`<div class="policy-grid">${reviewed.map(card).join("")}</div>`:""}
+    ${reviewed.length&&!compact?`<div class="policy-grid">${reviewed.map(card).join("")}</div>`:""}
     ${!notices.length&&!reviewed.length?"일치하는 정책이나 입법예고가 없어요":""}
-    ${notices.length?`<div class="national-list">${notices.slice(0,state.localLimit).map(p=>`
-      <div class="national-row local-notice"><span class="nat-region">${esc(p.region)}</span>
+    ${directory.length?`<div class="national-list">${directory.slice(0,state.localLimit).map(p=>`
+      <div class="national-row ${p.id.startsWith("local-")?"local-notice":"reviewed-policy"}"><span class="nat-region">${esc(p.region)}</span>
       <button class="nat-title" data-detail="${esc(p.id)}">${esc(p.title)}</button>
-      <span class="nat-date">${esc(p.publishedAt)}</span><span class="nat-status"><span class="status-pill status-open">입법예고</span></span>
+      <span class="nat-date">${esc(p.publishedAt.slice(0,10))}</span><span class="nat-status"><span class="status-pill status-open">${p.id.startsWith("local-")?"입법예고":"검토 정책"}</span></span>
       <span class="nat-action"><button class="action-btn" data-detail="${esc(p.id)}">상세</button></span></div>`).join("")}</div>`:""}
-    ${notices.length>state.localLimit?'<button class="chip-btn more" data-action="more-local-notices">더보기</button>':""}`;
+    ${directory.length>state.localLimit?'<button class="chip-btn more" data-action="more-local-notices">더보기</button>':""}`;
 }
 
 function localNoticeRank(notice) {
   const home = neighborhood.current;
   if (!home) return 0;
+  if(notice.mapArea?.province===home.province && notice.mapArea.district &&
+    home.district.replace(/\s+/g,"").startsWith(notice.mapArea.district.replace(/\s+/g,""))) return 0;
   const region = String(notice.region || "").replace(/\s+/g, "");
   if (region.includes(home.province.replace(/\s+/g, "")) && region.includes(home.district.replace(/\s+/g, ""))) return 0;
   if (region.includes(home.province.replace(/\s+/g, ""))) return 1;
@@ -523,9 +537,14 @@ async function loadLatestNotices(refreshSource = false) {
       currentRefresh.classList.remove("is-spinning");
       currentRefresh.querySelector("span").textContent="새로 확인";
       $("#latest-label").textContent=latestLabel();
+      if(neighborhood.current && localOnly) {
+        const rows=featured();
+        $("#reviewedGrid").innerHTML=rows.map(card).join("");
+        $("#reviewed-heading").textContent=rows.some(p=>p.id.startsWith("local-"))?"검토한 정책 · 지역 입법예고":"검토한 정책";
+      }
       drawLocalList();
     }
-    if (state.view === "write") updatePolicyOptions($("#feedback-form"));
+    if (state.view === "write" && !$("#policy-choices")?.hidden) updatePolicyOptions($("#feedback-form"));
   }
 }
 
@@ -560,7 +579,7 @@ function feedbackItem(row) {
     : esc(row.policy_title);
   return `<article class="feedback-item">${location}<small>정책 발표·공고일 ${date(row.policy_published_at)}</small><h2>${esc(row.title)}</h2><p>${esc(row.content)}</p><div class="button-row"><span class="small">관련 정책 · ${policy}</span>${row.can_delete
     ? `<button class="text-button small delete-feedback" data-action="delete-feedback" data-id="${esc(row.id)}">내 의견 삭제</button>`
-    : ""}</div></article>`;
+    : ""}</div>${threadView(row)}</article>`;
 }
 
 function opinions() {
@@ -590,7 +609,7 @@ async function loadFeedback() {
 }
 
 async function deleteFeedback(button) {
-  if (button.disabled || !window.confirm("내 의견을 삭제할까요? 삭제한 글은 되돌릴 수 없어요")) return;
+  if (button.disabled || !window.confirm("내 의견과 연결된 댓글 및 투표를 삭제할까요? 삭제 후에는 되돌릴 수 없어요")) return;
   button.disabled = true;
   try {
     await requestJSON("/app/api/feedback/" + encodeURIComponent(button.dataset.id), {
@@ -610,19 +629,185 @@ function opinionPolicies() {
   if (state.extraPolicy) list.unshift(state.extraPolicy);
   return [...new Map(list.map((p) => [p.id, p])).values()];
 }
-function policyOptions(selected, query = "") {
-  const q = query.trim().toLowerCase();
-  return '<option value="">정책 선택</option>' + opinionPolicies()
-    .filter((p) => p.id === selected || `${p.title} ${p.region}`.toLowerCase().includes(q))
-    .map((p) => `<option value="${esc(p.id)}" ${p.id === selected ? "selected" : ""}>${esc(p.region)} · ${esc(p.title)}</option>`)
-    .join("");
+function pollView(poll) {
+  if(!poll) return "";
+  const total=poll.counts.reduce((sum,v)=>sum+v,0);
+  return `<section class="poll-box"><strong>${esc(poll.question)}</strong>
+    ${poll.options.map((label,i)=>{
+      const percent=total?Math.round(100*poll.counts[i]/total):0;
+      return `<button type="button" class="poll-option" data-choice="${i}" ${poll.choice==null?"":"disabled"}>
+        <span>${poll.choice===i?"✓ ":""}${esc(label)}</span>
+        ${poll.choice==null?"":`<small>${poll.counts[i]}표 · ${percent}%</small><progress value="${percent}" max="100"></progress>`}</button>`;
+    }).join("")}
+    <small>${total}명 참여 · ${poll.choice==null?"한 항목을 누르면 투표가 완료돼요 · 브라우저당 1회":"투표 완료"}</small></section>`;
 }
-function updatePolicyOptions(form, initial = "") {
-  if (!form) return;
-  const select = form.elements.policyId;
-  select.innerHTML = policyOptions(select.value || initial, form.elements.policySearch.value);
+function threadView(row) {
+  return `<div class="thread" data-post="${esc(row.id)}">
+    <div class="poll-result">${pollView(row.poll)}</div>
+    <button type="button" class="chip-btn" data-comments aria-expanded="false">댓글 ${row.commentCount||0}개</button>
+    <div class="comment-panel" hidden>
+      <form class="comment-form">
+        <textarea maxlength="500" required rows="2" aria-label="댓글" placeholder="의견을 나눠 주세요"></textarea>
+        <div class="button-row"><label><input type="checkbox" required> 댓글 공개 및 저장에 동의해요</label>
+        <button class="button primary" type="submit" disabled>댓글 등록</button></div>
+      </form>
+      <div class="comment-list"></div>
+      <button class="chip-btn" data-older hidden>이전 댓글 더 보기</button>
+    </div><small role="status"></small>
+  </div>`;
+}
+async function threadAPI(box,path,method="GET",data){
+  const headers=method==="GET"?authorHeaders():await authorHeadersForWrite();
+  return requestJSON("/app/api/feedback/"+box.dataset.post+"/"+path,{
+    method,headers:{...headers,"Content-Type":"application/json"},body:JSON.stringify(data)
+  });
+}
+async function comments(box,older=false){
+  const list=box.querySelector(".comment-list");
+  const more=box.querySelector("[data-older]");
+  const result=await threadAPI(box,"comments"+(older?"?before="+more.dataset.before:""));
+  if(!older) list.replaceChildren();
+  for(const c of result.items){
+    list.insertAdjacentHTML("beforeend",`<div class="comment"><small>${c.mine?"내 댓글 · ":""}${date(c.created)}</small>
+      <p>${esc(c.body)}</p>${c.mine?`<button class="text-button small" data-remove="${c.seq}">내 댓글 삭제</button>`:""}</div>`);
+    more.dataset.before=c.seq;
+  }
+  more.hidden=!result.more;
+}
+function countComments(box,amount){
+  const entry=state.feedback.items.find(row=>row.id===box.dataset.post);
+  if(entry) box.querySelector("[data-comments]").textContent="댓글 "+(entry.commentCount+=amount)+"개";
+}
+async function runThread(button,task){
+  const box=button.closest(".thread"), status=box.querySelector("[role=status]");
+  if(box.dataset.busy) return;
+  box.dataset.busy="1";
+  status.textContent="처리 중…";
+  try{await task(box);status.textContent="";}
+  catch(error){status.textContent=error.message;}
+  finally{delete box.dataset.busy;}
+}
+document.addEventListener("click",e=>{
+  const button=e.target.closest(".thread button[type=button],.thread [data-remove],.thread [data-older]");
+  if(!button) return;
+  runThread(button,async box=>{
+    if(button.hasAttribute("data-choice")){
+      const {poll}=await threadAPI(box,"votes","POST",{choice:Number(button.dataset.choice)});
+      box.querySelector(".poll-result").innerHTML=pollView(poll);
+      const row=state.feedback?.items.find(r=>r.id===box.dataset.post);
+      if(row) row.poll=poll;
+    }else if(button.hasAttribute("data-remove")){
+      if(!confirm("내 댓글을 삭제할까요?")) return;
+      await threadAPI(box,"comments?id="+button.dataset.remove,"DELETE");
+      countComments(box,-1);
+      button.closest(".comment").remove();
+    }else if(button.hasAttribute("data-older")) await comments(box,true);
+    else{
+      const panel=box.querySelector(".comment-panel");
+      panel.hidden=!panel.hidden;
+      button.setAttribute("aria-expanded",!panel.hidden);
+      if(!panel.hidden) await comments(box);
+    }
+  });
+});
+document.addEventListener("submit",e=>{
+  const form=e.target;
+  if(!form.matches(".comment-form")) return;
+  e.preventDefault();
+  const consent=form.querySelector("input").checked;
+  if(!consent) return;
+  runThread(form,async box=>{
+    await threadAPI(box,"comments","POST",{body:form.querySelector("textarea").value,consent});
+    form.reset();
+    form.querySelector("button").disabled=true;
+    countComments(box,1);
+    await comments(box);
+  });
+});
+function policyLabel(p){return p.region+" · "+p.title;}
+function choosePolicy(form,id){
+  const policy=opinionPolicies().find(p=>p.id===id);
+  if(!policy) return;
+  form.elements.policyId.value=id;
+  form.elements.policySearch.value=policyLabel(policy);
+  form.elements.policySearch.setCustomValidity("");
   updatePolicyDate(form);
+  closeChoices();
 }
+function closeChoices(){
+  const input=$("#feedback-policy");
+  if(!input) return;
+  $("#policy-choices").hidden=true;
+  input.setAttribute("aria-expanded","false");
+  input.removeAttribute("aria-activedescendant");
+}
+function updatePolicyOptions(form,initial){
+  if(!form) return;
+  if(initial && !form.elements.policySearch.value) return choosePolicy(form,initial);
+  const input=form.elements.policySearch,list=$("#policy-choices");
+  if(document.activeElement!==input) return;
+  const q=form.elements.policyId.value?"":input.value.trim().toLowerCase().replace(/\s/g,"");
+  const rows=opinionPolicies().filter(p=>policyLabel(p).toLowerCase().replace(/\s/g,"").includes(q));
+  list.innerHTML=rows.map((p,i)=>`<button type="button" role="option" tabindex="-1" id="pick-${i}" data-pick="${esc(p.id)}" aria-selected="${p.id===form.elements.policyId.value}">${esc(policyLabel(p))}</button>`).join("")||"<p>검색 결과가 없어요</p>";
+  list.hidden=false;
+  list.scrollTop=0;
+  input.setAttribute("aria-expanded","true");
+  input.removeAttribute("aria-activedescendant");
+}
+document.addEventListener("focusin",e=>{
+  if(e.target.id==="feedback-policy"){
+    e.target.select();
+    updatePolicyOptions(e.target.form);
+  }else if(!e.target.closest(".picker")) closeChoices();
+});
+document.addEventListener("pointerdown",e=>{
+  if(!e.target.closest(".picker")) closeChoices();
+});
+document.addEventListener("click",e=>{
+  const pick=e.target.closest("[data-pick]");
+  if(pick) choosePolicy(pick.form,pick.dataset.pick);
+  if(e.target.id==="feedback-policy"){
+    if(e.target.form.elements.policyId.value) e.target.select();
+    updatePolicyOptions(e.target.form);
+  }
+});
+document.addEventListener("keydown",e=>{
+  const input=e.target;
+  if(input.id!=="feedback-policy"||e.isComposing) return;
+  if(e.key==="Escape") return closeChoices();
+  if(!["ArrowDown","ArrowUp","Enter"].includes(e.key)) return;
+  const list=$("#policy-choices");
+  if(list.hidden && e.key==="Enter") return;
+  e.preventDefault();
+  if(list.hidden) updatePolicyOptions(input.form);
+  const options=[...list.querySelectorAll("button")];
+  if(!options.length) return;
+  const index=options.findIndex(b=>b.id===input.getAttribute("aria-activedescendant"));
+  if(e.key==="Enter") return choosePolicy(input.form,options[Math.max(index,0)].dataset.pick);
+  const option=options[Math.max(0,Math.min(options.length-1,index+(e.key==="ArrowDown"?1:-1)))];
+  options.forEach(b=>b.setAttribute("aria-selected",b===option));
+  input.setAttribute("aria-activedescendant",option.id);
+  option.scrollIntoView({block:"nearest"});
+});
+function pollInput(){
+  return '<div class="poll-line"><input name="option" aria-label="투표 선택지" maxlength="50" required placeholder="선택지 입력"><button type="button" class="chip-btn" data-poll-remove>삭제</button></div>';
+}
+document.addEventListener("click",e=>{
+  const b=e.target.closest("[data-poll-toggle],[data-poll-add],[data-poll-remove]");
+  if(!b) return;
+  const box=$("#poll-editor"),list=$("#poll-options");
+  if(b.hasAttribute("data-poll-toggle")){
+    box.hidden=box.disabled=!box.disabled;
+    b.setAttribute("aria-expanded",!box.disabled);
+    b.textContent=box.disabled?"+ 투표 만들기":"투표 빼기";
+  }else if(b.hasAttribute("data-poll-add")&&list.children.length<6){
+    list.insertAdjacentHTML("beforeend",pollInput());
+    list.lastElementChild.querySelector("input").focus();
+  }else if(b.hasAttribute("data-poll-remove")&&list.children.length>2) b.parentElement.remove();
+  list.querySelectorAll("button").forEach(btn=>btn.hidden=list.children.length<=2);
+  box.querySelector("[data-poll-add]").hidden=list.children.length>=6;
+});
+
 function updatePolicyDate(form) {
   const selected = opinionPolicies().find((p) => p.id === form.elements.policyId.value);
   form.querySelector("#feedback-policy-date").textContent = selected
@@ -643,12 +828,22 @@ function write() {
         <p id="feedback-location-status" class="location-status" role="status" aria-live="polite"></p>
       </div>
       <fieldset class="feedback-fields" aria-label="의견 내용">
-        <label for="feedback-policy-search">관련 정책 검색<input id="feedback-policy-search" name="policySearch" type="search" placeholder="예: 거제, 김천, 돌봄"></label>
-        <label for="feedback-policy">관련 정책<select id="feedback-policy" name="policyId" required>${policyOptions(state.selected)}</select><small id="feedback-policy-date">${selected ? "정책 발표·공고일 " + date(selected.publishedAt) : "선택한 정책의 발표·공고일을 함께 표시해요"}</small></label>
+        <div class="picker"><label for="feedback-policy">관련 정책</label>
+          <input id="feedback-policy" name="policySearch" role="combobox" aria-controls="policy-choices" aria-expanded="false" aria-autocomplete="list" autocomplete="off" required placeholder="지역이나 정책명으로 검색하고 선택하세요" value="${selected?esc(policyLabel(selected)):""}">
+          <input type="hidden" name="policyId" value="${selected?esc(selected.id):""}">
+          <div id="policy-choices" role="listbox" aria-label="관련 정책 목록" hidden></div>
+          <small id="feedback-policy-date">${selected ? "정책 발표·공고일 " + date(selected.publishedAt) : "선택한 정책의 발표·공고일을 함께 표시해요"}</small></div>
         <label for="feedback-title">의견 제목<input id="feedback-title" name="title" minlength="5" maxlength="80" placeholder="5~80자로 구체적으로 적어 주세요" required autocomplete="off"></label>
         <label for="feedback-content">자세한 의견<textarea id="feedback-content" name="content" minlength="15" maxlength="1500" placeholder="누구에게 어떤 영향이 있는지, 어떤 내용을 더 확인하면 좋을지 알려 주세요" required></textarea><small>15~1,500자 · 이름이나 연락처, 상세 주소 등은 적지 마세요</small></label>
-        <label class="consent"><input type="checkbox" name="consent" required><span>지역 이름과 의견을 이 서비스에 공개하고 저장하는 데 동의해요</span></label>
-        <p id="form-status" class="form-status" role="status" aria-live="polite"></p><button class="button primary write-button" type="submit">${icon("send")}의견 저장하기</button>
+        <button type="button" class="chip-btn" data-poll-toggle aria-expanded="false" aria-controls="poll-editor">+ 투표 만들기</button>
+        <fieldset id="poll-editor" class="poll-box" disabled hidden>
+          <label>투표 질문<input name="question" maxlength="100" required placeholder="어떤 의견을 묻고 싶으세요?"></label>
+          <small>선택지 2~6개 · 한 항목만 선택 가능</small>
+          <div id="poll-options">${pollInput()+pollInput()}</div>
+          <button type="button" class="chip-btn" data-poll-add>+ 선택지 추가</button>
+        </fieldset>
+        <label class="consent"><input type="checkbox" name="consent" required><span>지역 이름과 의견, 첨부한 투표를 이 서비스에 공개하고 저장하는 데 동의해요</span></label>
+        <p id="form-status" class="form-status" role="status" aria-live="polite"></p><button class="button primary write-button" type="submit" disabled>${icon("send")}의견 저장하기</button>
       </fieldset>
     </form><aside class="writing-note"><h2>공개와 삭제</h2><p>내 의견은 작성한 브라우저에서 삭제할 수 있어요</p><p>브라우저의 사이트 데이터를 지우면 삭제 권한도 사라져요</p><p>공식 의견 제출은 관련 정책의 원문에서 확인해 주세요</p></aside></div>`;
 }
@@ -896,8 +1091,8 @@ document.addEventListener("click", (e) => {
   }
   if (b.dataset.write) return startWriting(b.dataset.write);
   const action = b.dataset.action;
-  if(action==="area"){areaFilter=b.dataset.area;reviewedLimit=4;return render();}
-  if(action==="more-reviewed"){reviewedLimit+=4;return render();}
+  if(action==="area"){areaFilter=b.dataset.area;return render();}
+
   if(action==="theme"){
     document.documentElement.classList.toggle("contrast");
     b.setAttribute("aria-pressed",document.documentElement.classList.contains("contrast"));
@@ -947,7 +1142,12 @@ document.addEventListener("input", (e) => {
     state.localLimit = 6;
     drawLocalList();
   }
-  if (e.target.id === "feedback-policy-search") updatePolicyOptions(e.target.form);
+  if (e.target.id === "feedback-policy") {
+    e.target.form.elements.policyId.value="";
+    e.target.setCustomValidity("목록에서 관련 정책을 선택해 주세요");
+    updatePolicyDate(e.target.form);
+    updatePolicyOptions(e.target.form);
+  }
   if (e.target.id === "policy-search") {
     state.search = e.target.value;
     clearTimeout(searchTimer);
@@ -968,7 +1168,10 @@ document.addEventListener("change", (e) => {
     sync();
     render();
   }
-  if (e.target.id === "feedback-policy") updatePolicyDate(e.target.form);
+  if(e.target.matches("#feedback-form [name=consent], .comment-form input[type=checkbox]")){
+    const form=e.target.form;
+    form.querySelector("[type=submit]").disabled=!e.target.checked||!!form.dataset.saving;
+  }
 });
 document.addEventListener("submit", async (e) => {
   if(e.target.id==="searchForm"){e.preventDefault();drawLocalList();$("#local-notice-list").scrollIntoView();return;}
@@ -978,13 +1181,15 @@ document.addEventListener("submit", async (e) => {
     data = new FormData(form),
     button = form.querySelector("[type=submit]"),
     status = $("#form-status");
-  if (button.disabled) return;
+  if(button.disabled||!form.elements.consent.checked||form.dataset.saving) return;
+  if(!data.get("policyId")) {status.textContent="목록에서 관련 정책을 선택해 주세요";return;}
   if (!form.dataset.neighborhoodCode) {
     status.textContent = "의견을 남길 지역을 골라 주세요";
     form.querySelector('[data-action="choose-feedback-location"]').focus();
     return;
   }
   button.disabled = true;
+  form.dataset.saving="1";
   status.textContent = "저장 중…";
   try {
     const result = await requestJSON("/app/api/feedback", {
@@ -992,6 +1197,7 @@ document.addEventListener("submit", async (e) => {
       headers: { ...await authorHeadersForWrite(), "Content-Type": "application/json" },
       body: JSON.stringify({
         policyId: data.get("policyId"),
+        ...(data.has("question")?{poll:{question:data.get("question"),options:data.getAll("option")}}:{}),
         title: data.get("title"),
         content: data.get("content"),
         consent: data.get("consent") === "on",
@@ -1005,7 +1211,8 @@ document.addEventListener("submit", async (e) => {
     if (state.view === "write") render();
   } catch (e) {
     status.textContent = e.message;
-    button.disabled = false;
+    delete form.dataset.saving;
+    button.disabled = !form.elements.consent.checked;
   }
 });
 window.addEventListener("popstate", () => {

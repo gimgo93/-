@@ -22,6 +22,9 @@ const results = [],
 let submittedId;
 try {
   const page = await browser.newPage();
+  await page.evaluateOnNewDocument(()=>document.addEventListener("DOMContentLoaded",()=>{
+    document.documentElement.style.scrollBehavior="auto";
+  }));
   await page.setViewport({ width: 1440, height: 1050 });
   page.on("pageerror", (e) => errors.push(e.message));
   page.on("console", (m) => {
@@ -33,16 +36,27 @@ try {
   });
   await page.goto(`${base}/app/`, { waitUntil: "networkidle0" });
   await page.waitForSelector(".policy-card");
-  assert.equal(await page.$$("#reviewedGrid .policy-card").then(a=>a.length),4);
-  await page.click("[data-action=more-reviewed]");
-  await page.click("[data-action=more-reviewed]");
-  assert.equal(await page.$$("#reviewedGrid .policy-card").then((a) => a.length), 12);
+
+  assert.equal(await page.$$eval("#reviewedGrid .policy-card",a=>a.length),4);
   assert.match(await page.title(), /sepol/);
   await page.screenshot({
     path: path.join(output, "sepol-policies-desktop.png"),
     fullPage: true,
   });
-  results.push("실제 정책 12건·sepol 이름 표시");
+  const verifyDirectory = async () => {
+    await page.waitForSelector("#latest-notice-list article");
+    const report=await page.evaluate(async()=>{
+      const d=await fetch("/app/api/policies").then(r=>r.json());
+      const required=[...d.policies,...d.localNotices].map(p=>p.id);
+      while(document.querySelector("[data-action=more-local-notices]"))
+        document.querySelector("[data-action=more-local-notices]").click();
+      const ids=[...document.querySelectorAll("#reviewedGrid h3 [data-detail],#local-notice-list .nat-title")].map(b=>b.dataset.detail);
+      return [ids.length===new Set(ids).size,required.every(id=>ids.includes(id))];
+    });
+    assert.deepEqual(report,[true,true]);
+  };
+  await verifyDirectory();
+  results.push("상단 정책과 전국 목록 간 중복·누락 없음");
   await page.click("[data-neighborhood=open]");
   await page.waitForFunction(
     () => document.querySelector("#neighborhood-province").options.length > 2,
@@ -59,7 +73,7 @@ try {
   await page.waitForFunction(() =>
     document.querySelector("#neighborhood-bar").textContent.includes("율곡동"),
   );
-  assert.equal(await page.$$("#reviewedGrid .policy-card").then((a) => a.length), 2);
+  assert.match(await page.$eval("#reviewedGrid .policy-card",e=>e.textContent),/김천시/);
   await page.reload({ waitUntil: "networkidle0" });
   assert.match(
     await page.$eval("#neighborhood-bar", (e) => e.textContent),
@@ -68,8 +82,9 @@ try {
   assert.match(await page.$eval("#latest-label", (e) => e.textContent), /김천시 최신 입법예고/);
   assert.match(await page.$eval("#latest-notice-list .local-notice", (e) => e.textContent), /경상북도 김천시/);
   assert.equal(await page.$eval("#latest-notice-list", (element) =>
-    !!(element.compareDocumentPosition(document.querySelector("#reviewedGrid")) & Node.DOCUMENT_POSITION_FOLLOWING),
+    !!(element.compareDocumentPosition(document.querySelector("#reviewedGrid")) & Node.DOCUMENT_POSITION_PRECEDING),
   ), true);
+  await verifyDirectory();
   const refreshed = page.waitForRequest((request) =>
     new URL(request.url()).searchParams.get("refresh") === "1",
   );
@@ -81,9 +96,7 @@ try {
   results.push("동네 맞춤 최신 공고와 ‘새로 확인’ 원본 재조회");
   results.push("시·도/시군구/동 직접 선택·맞춤 정책·새로고침 저장");
   await page.click("[data-action=toggle-local]");
-  await page.click("[data-action=more-reviewed]");
-  await page.click("[data-action=more-reviewed]");
-  assert.equal(await page.$$("#reviewedGrid .policy-card").then((a) => a.length), 12);
+  assert.equal(await page.$$("#reviewedGrid .policy-card").then((a) => a.length), 4);
   await page.click("[data-neighborhood=clear]");
   await page.click(".policy-card [data-save]");
   await page.click(".policy-card:nth-child(2) [data-save]");
@@ -166,13 +179,14 @@ try {
   const place = "경상북도 김천시 대곡동";
   assert.equal(await page.$eval("#feedback-location-status", (e) => e.textContent), place);
   assert.equal(await page.evaluate(() => localStorage.getItem("sepol.neighborhood.v1")), null);
-  await page.type("#feedback-policy-search", "김천");
+  await page.click("#feedback-policy");
+  await page.type("#feedback-policy", "김천");
   const id = await page.$eval(
-    '#feedback-policy option[value]:not([value=""])',
-    (e) => e.value,
+    '#policy-choices [data-pick]',
+    (e) => e.dataset.pick,
   );
   assert.match(id, /^local-/);
-  await page.select("#feedback-policy", id);
+  await page.click("#policy-choices [data-pick]");
   const publication = await page.$eval("#feedback-policy-date", (e) => e.textContent);
   assert.match(publication, /정책 발표·공고일 2026/);
   await page.type("#feedback-title", "자동 UI 검증용 공개 의견");
@@ -180,12 +194,27 @@ try {
     "#feedback-content",
     "실제 정책과 연결되는 로컬 검증 의견입니다. <script>window.__xss=1</script> 내용은 텍스트로 표시되어야 합니다.",
   );
+  await page.click("[data-poll-toggle]");
+  await page.type("[name=question]","어떤 방법을 선호하시나요?");
+  const opts=await page.$$("[name=option]");
+  await opts[0].type("첫 번째");await opts[1].type("두 번째");
+  const submit="#feedback-form [type=submit]";
+  const grey=await page.$eval(submit,b=>getComputedStyle(b).backgroundColor);
+  assert.equal(await page.$eval(submit,b=>b.disabled),true);
   await page.click("[name=consent]");
+  await page.waitForFunction(g=>getComputedStyle(document.querySelector("#feedback-form [type=submit]")).backgroundColor!==g,{timeout:2000},grey);
+  await page.click("[name=consent]");
+  assert.equal(await page.$eval(submit,b=>b.disabled),true);
+  await page.click("[name=consent]");
+  await page.screenshot({path:path.join(output,"poll-write.png"),fullPage:true});
   const posting = page.waitForRequest(
     (r) => r.method() === "POST" && r.url().endsWith("/app/api/feedback"),
   );
+  posting.catch(()=>{});
+  await page.$eval(submit,b=>b.scrollIntoView({behavior:"instant",block:"center"}));
   await page.click("#feedback-form [type=submit]");
-  await page.waitForSelector(".receipt");
+  await page.waitForFunction(()=>document.querySelector(".receipt") || document.querySelector("#form-status")?.textContent && !document.querySelector("#form-status").textContent.includes("저장 중"),{timeout:6000});
+  if(!await page.$(".receipt")) throw Error(await page.$eval("#form-status",e=>e.textContent));
   submittedId = (
     await page.$eval(".receipt code", (e) => e.textContent)
   ).replace("접수 번호: ", "");
@@ -193,7 +222,7 @@ try {
   const posted = JSON.parse(await (await posting).fetchPostData());
   assert.equal(posted.neighborhoodCode, "4715059500");
   assert.deepEqual(Object.keys(posted).sort(), [
-    "consent", "content", "neighborhoodCode", "policyId", "requestId", "title",
+    "consent", "content", "neighborhoodCode", "policyId", "poll", "requestId", "title",
   ]);
   assert.equal(await page.$eval(".receipt .feedback-place", (e) => e.textContent), place);
   assert.match(await page.$eval(".receipt", (e) => e.textContent), new RegExp(publication.replaceAll(".", "\\.")));
@@ -205,6 +234,33 @@ try {
     await page.$eval(".feedback-item", (e) => e.textContent),
     /<script>/,
   );
+  await page.click("[data-choice]");
+  await page.waitForSelector("[data-choice]:disabled",{timeout:6000});
+  await page.click("[data-comments]");
+  await page.waitForFunction(()=>!document.querySelector(".thread").dataset.busy);
+  await page.type(".comment-form textarea","댓글 테스트 <b>문자</b>");
+  await page.click(".comment-form input");
+  await page.click(".comment-form button");
+  await page.waitForSelector(".comment [data-remove]",{timeout:6000});
+  await page.reload({waitUntil:"networkidle0"});
+  await page.waitForSelector("[data-choice]:disabled");
+  await page.click("[data-comments]");
+  await page.waitForSelector(".comment [data-remove]");
+  assert.match(await page.$eval(".comment p",p=>p.innerText),/<b>문자/);
+  await page.screenshot({path:path.join(output,"poll-comments.png"),fullPage:true});
+  const checks=await page.evaluate(async id=>{
+    const path="/app/api/feedback/"+id;
+    const headers={Authorization:"Bearer "+localStorage.getItem("sepol.feedback.author.v1"),"Content-Type":"application/json"};
+    const repeat=await fetch(path+"/votes",{method:"POST",headers,body:JSON.stringify({choice:1})}).then(r=>r.json());
+    headers.Authorization="Bearer "+"c".repeat(64);
+    const deletion=await fetch(path+"/comments?id="+document.querySelector("[data-remove]").dataset.remove,{method:"DELETE",headers});
+    return [repeat.duplicate,repeat.poll.counts,deletion.status];
+  },submittedId);
+  assert.deepEqual(checks,[true,[1,0],404]);
+  page.once("dialog",dialog=>dialog.accept());
+  await page.click("[data-remove]");
+  await page.waitForFunction(()=>!document.querySelector(".comment"));
+  results.push("투표 생성·중복 방지, 댓글 등록·재조회·작성자 삭제, 동의 전 비활성화");
   const attempted = await page.evaluate(async (id) => {
     const token = "a".repeat(64);
     const headers = { Authorization: "Bearer " + token };

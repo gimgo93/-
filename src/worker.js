@@ -1,3 +1,4 @@
+import {ensureDiscussion,discussion,parsePoll,pollFields,pollResult} from "./discussion.js";
 import { getCatalog, readPublicFeed } from "./catalog.js";
 import { validateFeedback } from "./policy-tools.js";
 import { findLocalNotice, localNotices, readLatestNotices } from "./policy-directory.js";
@@ -27,18 +28,18 @@ async function hash(value) {
 }
 function existingFeedback(existing, row) {
   if (!existing.deleted_at &&
-    ["policy_id", "title", "content", "neighborhood", "author_hash"].every((k) => existing[k] === row[k]))
+    ["policy_id", "title", "content", "neighborhood", "author_hash", "question", "options"].every((k) => existing[k] === row[k]))
     return json({ ...feedbackReceipt(existing), duplicate: true });
   return json({ error: "접수 번호가 중복되었어요\n새 의견으로 제출해 주세요" }, 409);
 }
-async function checkFeedbackLimit(request, db) {
+async function checkFeedbackLimit(request, db, bucket="policy-v2") {
   const day = new Date().toISOString().slice(0, 10);
   const ip = request.headers.get("CF-Connecting-IP") || "local";
-  const key = await hash("policy-v2:" + day + ":" + ip);
+  const key = await hash(bucket + ":" + day + ":" + ip);
   const limit = await db.prepare(
     "INSERT INTO request_limits(id,hits,expires) VALUES (?,1,?) ON CONFLICT(id) DO UPDATE SET hits=hits+1 RETURNING hits",
   ).bind(key, Date.now() + 86400000).first();
-  return limit.hits <= 20;
+  return limit.hits <= (bucket==="policy-v2"?20:120);
 }
 const feedbackLimited = () =>
   json({ error: "오늘 접수 횟수를 초과했습니다 내일 다시 참여해 주세요" }, 429);
@@ -73,8 +74,9 @@ async function api(request, env, url, ctx) {
       },
       410,
     );
+  const thread=url.pathname.match(/^\/app\/api\/feedback\/([^/]+)\/(comments|votes)$/);
   const deleteId = url.pathname.match(/^\/app\/api\/feedback\/([^/]+)$/)?.[1];
-  if (url.pathname !== "/app/api/feedback" && !deleteId)
+  if (url.pathname !== "/app/api/feedback" && !deleteId && !thread)
     return json({ error: "지원하지 않는 요청입니다" }, 404);
   if (!env.APP_DB)
     return json(
@@ -90,10 +92,20 @@ async function api(request, env, url, ctx) {
   const authorToken = authorization?.match(/^Bearer ([0-9a-f]{64})$/)?.[1];
   if (authorization && !authorToken) return json({ error: "작성자 키를 확인할 수 없어요" }, 401);
   const authorHash = authorToken ? await hash("sepol-author:" + authorToken) : null;
+  const db=env.APP_DB;
+  if(thread){
+    if(!uuid.test(thread[1])) return json({error:"의견 번호를 확인해 주세요"},400);
+    if(request.method!=="GET"&&!authorHash) return json({error:"브라우저에서 다시 시도해 주세요"},401);
+    if(["GET","DELETE"].includes(request.method)){
+      await ensureDiscussion(db);
+      return discussion(db,thread[1],thread[2],request.method,authorHash,null,url,json);
+    }
+  }
   if (deleteId) {
     if (request.method !== "DELETE") return json({ error: "지원하지 않는 요청입니다" }, 405);
     if (!uuid.test(deleteId) || !authorHash)
       return json({ error: "작성한 브라우저에서만 삭제할 수 있어요" }, 403);
+    await ensureDiscussion(db);
     const result = await env.APP_DB.prepare(
       "UPDATE civic_feedback_v2 SET deleted_at=?, title='', content='', neighborhood=NULL WHERE id=? AND author_hash=? AND deleted_at IS NULL",
     ).bind(new Date().toISOString(), deleteId, authorHash).run();
@@ -103,17 +115,23 @@ async function api(request, env, url, ctx) {
       : json({ error: "삭제할 수 있는 의견이 없어요" }, 404);
   }
   if (request.method === "GET") {
+    await ensureDiscussion(db);
     const data = await env.APP_DB.batch([
       env.APP_DB.prepare(
-        "SELECT id,policy_id,policy_title,policy_published_at,policy_source_url,region,neighborhood,title,content,created_at,COALESCE(author_hash=?,0) AS can_delete FROM civic_feedback_v2 WHERE deleted_at IS NULL ORDER BY created_at DESC,id DESC LIMIT 100",
-      ).bind(authorHash),
+        `SELECT f.id,policy_id,policy_title,policy_published_at,policy_source_url,region,neighborhood,title,content,created_at,
+        COALESCE(author_hash=?,0) AS can_delete,
+        (SELECT count(*) FROM civic_comments WHERE post=f.id) AS commentCount, ${pollFields}
+        FROM civic_feedback_v2 f LEFT JOIN civic_polls p ON f.id=p.post
+        WHERE deleted_at IS NULL ORDER BY created_at DESC,f.id DESC LIMIT 100`,
+      ).bind(authorHash,authorHash),
       env.APP_DB.prepare("SELECT COUNT(*) AS total FROM civic_feedback_v2 WHERE deleted_at IS NULL"),
     ]);
     return json({
       items: data[0].results.map((row) => {
+        const {question,options,choice,counts,...entry}=row;
         const policy = catalog.policies.find((p) => p.id === row.policy_id);
         return {
-          ...row,
+          ...entry, poll:pollResult(row),
           policy_published_at: row.policy_published_at ?? policy?.publishedAt ?? null,
           policy_source_url: row.policy_source_url ?? policy?.sourceUrl ?? null,
           can_delete: Boolean(row.can_delete),
@@ -141,6 +159,13 @@ async function api(request, env, url, ctx) {
   }
   if (!authorHash)
     return json({ error: "페이지를 새로고침한 뒤 다시 제출해 주세요" }, 401);
+  if(thread){
+    await ensureDiscussion(db);
+    if(!await checkFeedbackLimit(request,db,thread[2])) return feedbackLimited();
+    return discussion(db,thread[1],thread[2],request.method,authorHash,input,url,json);
+  }
+  const poll=parsePoll(input?.poll);
+  if(poll===false) return json({error:"질문과 서로 다른 선택지 2~6개를 입력해 주세요"},400);
   const policy = catalog.policies.find((item) => item.id === input?.policyId) ??
     localNotices.find((item) => item.id === input?.policyId);
   if (!input?.neighborhoodCode)
@@ -150,14 +175,15 @@ async function api(request, env, url, ctx) {
   const official = policy ?? (needsLookup ? await findLocalNotice(input.policyId, ctx) : null);
   const validated = validateFeedback(input, official ? [official] : []);
   if (validated.error) return json(validated, 400);
-  const row = { ...validated.value, author_hash: authorHash };
+  await ensureDiscussion(db);
+  const row = { ...validated.value, author_hash: authorHash, question:poll?.question??null, options:poll?JSON.stringify(poll.options):null };
   const findExisting = env.APP_DB.prepare(
-    "SELECT id,policy_id,policy_title,policy_published_at,title,content,neighborhood,author_hash,deleted_at FROM civic_feedback_v2 WHERE id=?",
+    "SELECT id,policy_id,policy_title,policy_published_at,title,content,neighborhood,author_hash,deleted_at,p.question,p.options FROM civic_feedback_v2 f LEFT JOIN civic_polls p ON p.post=f.id WHERE f.id=?",
   ).bind(row.id);
   const existing = await findExisting.first();
   if (existing) return existingFeedback(existing, row);
   if (!needsLookup && !(await checkFeedbackLimit(request, env.APP_DB))) return feedbackLimited();
-  const result = await env.APP_DB.prepare(
+  const insert = db.prepare(
     "INSERT INTO civic_feedback_v2(id,policy_id,policy_title,region,neighborhood,title,content,created_at,author_hash,policy_published_at,policy_source_url) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING",
   )
     .bind(
@@ -172,8 +198,11 @@ async function api(request, env, url, ctx) {
       row.author_hash,
       row.policy_published_at,
       row.policy_source_url,
-    )
-    .run();
+    );
+  const result = poll ? (await db.batch([
+    db.prepare("INSERT INTO civic_polls(post,question,options) SELECT ?,?,? WHERE NOT EXISTS (SELECT 1 FROM civic_feedback_v2 WHERE id=?)")
+      .bind(row.id,row.question,row.options,row.id),insert
+  ]))[1] : await insert.run();
   if (result.success === false) throw Error("Storage failed");
   if (result.meta?.changes === 0) {
     const concurrent = await findExisting.first();
