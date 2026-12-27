@@ -24,7 +24,18 @@ export function setupNeighborhood({ onChange }) {
   const bar = document.getElementById("neighborhood-bar"),
     dialog = document.getElementById("neighborhood-dialog");
   function draw() {
-    bar.innerHTML = `<div class="neighborhood-inner"><div><span class="neighborhood-label">우리 동네</span><strong>${esc(current?.label || "동네를 설정해 주세요")}</strong><small>${current ? (current.method === "location" ? "위치로 찾은 기본 동네 / 언제든 변경 가능" : "직접 선택한 기본 동네") : "위치를 허용하거나 직접 선택하면 동네 관련 정책이 기본으로 표시됩니다"}</small></div><div class="button-row"><button class="button compact" data-neighborhood="open">${current ? "동네 변경" : "동네 설정"}</button>${current ? '<button class="text-button small" data-neighborhood="clear">설정 해제</button>' : ""}</div></div>`;
+    bar.innerHTML = `      <div class="region-controls">
+        <button type="button" class="region-label" data-neighborhood="open">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10z"/>
+            <circle cx="12" cy="11" r="2.2"/>
+          </svg>
+          우리 동네 설정
+        </button>
+      ${current ? `<button class="chip-btn is-selected" data-neighborhood="open">${esc(current.label)}</button><button class="chip-btn" data-neighborhood="clear">설정 해제</button>` : ""}
+      <div id="region-options"></div></div>
+      <div class="legend-row" aria-label="분류 범례">
+      ${[["생활안전","open"],["의료","health"],["교통","culture"],["환경","env"],["복지","welfare"],["산업·일자리","economy"]].map(([label,color])=>`<span class="legend-item"><span class="swatch" style="background:var(--${color==="open"?"status":"cat"}-${color}-bg)"></span>${label}</span>`).join("")}</div>`;
   }
   function open(pick = null) {
     onPick = pick;

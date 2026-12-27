@@ -33,7 +33,10 @@ try {
   });
   await page.goto(`${base}/app/`, { waitUntil: "networkidle0" });
   await page.waitForSelector(".policy-card");
-  assert.equal(await page.$$(".policy-card").then((a) => a.length), 12);
+  assert.equal(await page.$$("#reviewedGrid .policy-card").then(a=>a.length),4);
+  await page.click("[data-action=more-reviewed]");
+  await page.click("[data-action=more-reviewed]");
+  assert.equal(await page.$$("#reviewedGrid .policy-card").then((a) => a.length), 12);
   assert.match(await page.title(), /sepol/);
   await page.screenshot({
     path: path.join(output, "sepol-policies-desktop.png"),
@@ -56,16 +59,16 @@ try {
   await page.waitForFunction(() =>
     document.querySelector("#neighborhood-bar").textContent.includes("율곡동"),
   );
-  assert.equal(await page.$$(".policy-card").then((a) => a.length), 2);
+  assert.equal(await page.$$("#reviewedGrid .policy-card").then((a) => a.length), 2);
   await page.reload({ waitUntil: "networkidle0" });
   assert.match(
     await page.$eval("#neighborhood-bar", (e) => e.textContent),
     /율곡동/,
   );
-  assert.match(await page.$eval("#latest-notice-list", (e) => e.textContent), /김천시 최신 입법예고/);
+  assert.match(await page.$eval("#latest-label", (e) => e.textContent), /김천시 최신 입법예고/);
   assert.match(await page.$eval("#latest-notice-list .local-notice", (e) => e.textContent), /경상북도 김천시/);
   assert.equal(await page.$eval("#latest-notice-list", (element) =>
-    !!(element.compareDocumentPosition(document.querySelector(".policy-grid")) & Node.DOCUMENT_POSITION_FOLLOWING),
+    !!(element.compareDocumentPosition(document.querySelector("#reviewedGrid")) & Node.DOCUMENT_POSITION_FOLLOWING),
   ), true);
   const refreshed = page.waitForRequest((request) =>
     new URL(request.url()).searchParams.get("refresh") === "1",
@@ -78,7 +81,9 @@ try {
   results.push("동네 맞춤 최신 공고와 ‘새로 확인’ 원본 재조회");
   results.push("시·도/시군구/동 직접 선택·맞춤 정책·새로고침 저장");
   await page.click("[data-action=toggle-local]");
-  assert.equal(await page.$$(".policy-card").then((a) => a.length), 12);
+  await page.click("[data-action=more-reviewed]");
+  await page.click("[data-action=more-reviewed]");
+  assert.equal(await page.$$("#reviewedGrid .policy-card").then((a) => a.length), 12);
   await page.click("[data-neighborhood=clear]");
   await page.click(".policy-card [data-save]");
   await page.click(".policy-card:nth-child(2) [data-save]");
@@ -121,12 +126,17 @@ try {
   );
   await page.click("nav [data-view=discover]");
   await page.waitForSelector("#latest-notice-list .local-notice");
-  assert.equal(await page.$$("main input[type=search]").then((fields) => fields.length), 2);
-  await page.type("#policy-search", "돌봄");
+  assert.equal(await page.$$("main input[type=search]").then((fields) => fields.length), 1);
+  await page.click('[data-tab="policy"]');
+  assert.equal(await page.$$("#local-notice-list .policy-card").then(a=>a.length),12);
+  await page.click('[data-tab="notice"]');
+  assert.equal(await page.$("#local-notice-list .policy-card"),null);
+  await page.click('[data-tab="all"]');
+  await page.type("#local-notice-search", "돌봄");
   await page.waitForSelector('.related-search [data-search-term="복지"]');
   await page.click('.related-search [data-search-term="복지"]');
-  assert.equal(await page.$eval("#policy-search", (input) => input.value), "복지");
-  await page.$eval("#policy-search", (input) => {
+  assert.equal(await page.$eval("#local-notice-search", (input) => input.value), "복지");
+  await page.$eval("#local-notice-search", (input) => {
     input.value = "";
     input.dispatchEvent(new Event("input", { bubbles: true }));
   });
@@ -235,7 +245,7 @@ try {
       await page.goto(`${base}/app/?view=${view}`, {
         waitUntil: "networkidle0",
       });
-      await page.waitForSelector("#reviewed-date");
+      await page.waitForSelector("#workspace > :not(.loading-state)");
       const overflow = await page.evaluate(() => ({
         doc: document.documentElement.scrollWidth,
         viewport: innerWidth,

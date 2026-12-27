@@ -7,53 +7,76 @@
       name="description"
       content="정책 제안 &amp; 정책 비교"
     />
-    <meta name="theme-color" content="#f5f8fc" />
+    <meta name="theme-color" content="#f0f1ec" />
     <title>sepol (search politics)</title>
     <link rel="icon" href="/app/icon.svg" type="image/svg+xml" />
     <link
       rel="preload"
-      href="/app/fonts/PretendardVariable.woff2"
+      href="/app/fonts/NotoSansKR.woff2"
       as="font"
       type="font/woff2"
       crossorigin
     />
     <link rel="stylesheet" href="/app/vendor/leaflet/leaflet.css" />
-    <link rel="stylesheet" href="/app/policy.css?v=10" />
+    <link rel="stylesheet" href="/app/policy.css?v=11" />
+    <link rel="stylesheet" href="/app/sepol.css?v=11">
     <script src="/app/vendor/leaflet/leaflet.js" defer></script>
-    <script src="/app/policy-app.js?v=10" type="module"></script>
+    <script src="/app/policy-app.js?v=11" type="module"></script>
   </head>
   <body>
     <a class="skip-link" href="#workspace">본문으로 건너뛰기</a>
-    <header class="site-header">
-      <div class="header-inner">
-        <a class="wordmark" href="/app/" aria-label="sepol 정책 홈"
-          ><span class="brand-mark"
-            ><svg class="icon" aria-hidden="true">
-              <use href="/app/icons.svg#map-pin"></use></svg></span
-          >sepol<span class="brand-description">search politics</span></a
-        >
-        <button class="button primary compact write-button" data-view="write">
-          <svg class="icon" aria-hidden="true">
-            <use href="/app/icons.svg#plus"></use></svg
-          >의견 남기기
-        </button>
+  <header class="site-header">
+    <a href="/app/" class="brand-link" aria-label="sepol 홈">
+      <span class="wordmark">sepol</span>
+      <svg class="brand-emblem" width="28" height="36" viewBox="0 0 28 36" fill="none" aria-hidden="true">
+        <rect x="8" y="1" width="12" height="5" rx="2.5" fill="#d9b166"/>
+        <rect x="4" y="8" width="20" height="5" rx="2.5" fill="#dce58d"/>
+        <rect x="1" y="15" width="26" height="5" rx="2.5" fill="#a6cde4"/>
+        <rect x="4" y="22" width="20" height="5" rx="2.5" fill="#f0c2d5"/>
+        <rect x="7" y="29" width="14" height="5" rx="2.5" fill="#d5dfba"/>
+      </svg>
+    </a>
+
+    <nav class="main-nav" aria-label="주요 메뉴">
+      <a href="?view=discover" data-view="discover" class="nav-link">정책 둘러보기</a>
+      <a href="?view=map" data-view="map" class="nav-link">정책 지도</a>
+      <a href="?view=compare" data-view="compare" class="nav-link">비교·검토</a>
+      <a href="?view=opinions" data-view="opinions" class="nav-link">시민 의견</a>
+      <a href="?view=write" data-view="write" class="nav-link">의견 남기기</a>
+    </nav>
+
+    <div class="header-actions">
+      <button type="button" class="compare-btn" data-view="compare" aria-label="비교함 열기">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="7" rx="1.5" fill="currentColor"/>
+          <rect x="14" y="3" width="7" height="7" rx="1.5"/>
+          <rect x="3" y="14" width="7" height="7" rx="1.5"/>
+          <rect x="14" y="14" width="7" height="7" rx="1.5" fill="currentColor"/>
+        </svg>
+        <span>비교</span>
+        <span class="compare-count" id="saved-count">0</span>
+      </button>
+      <button type="button" class="theme-toggle" data-action="theme" aria-label="화면 테마 전환">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"/>
+          <line x1="12" y1="2" x2="12" y2="5"/>
+          <line x1="12" y1="19" x2="12" y2="22"/>
+          <line x1="4.93" y1="4.93" x2="7.05" y2="7.05"/>
+          <line x1="16.95" y1="16.95" x2="19.07" y2="19.07"/>
+          <line x1="2" y1="12" x2="5" y2="12"/>
+          <line x1="19" y1="12" x2="22" y2="12"/>
+          <line x1="4.93" y1="19.07" x2="7.05" y2="16.95"/>
+          <line x1="16.95" y1="7.05" x2="19.07" y2="4.93"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+<div class="main-container">    <div class="page-head" id="browse-head">
+      <div class="page-title-group">
+        <h1 class="page-heading">정책 둘러보기</h1>
+        <p class="brand-pledge">없는 정책은 만들지 않습니다</p>
       </div>
-      <div class="nav-inner">
-        <nav aria-label="주요 메뉴">
-          <a href="?view=discover" data-view="discover">정책 둘러보기</a>
-          <a href="?view=map" data-view="map">정책 지도</a>
-          <a href="?view=compare" data-view="compare"
-            >비교·검토 <span id="saved-count">0</span></a
-          >
-          <a href="?view=opinions" data-view="opinions">시민 의견</a>
-        </nav>
-        <span class="review-stamp"
-          >공식자료 검토 <time id="reviewed-date">확인 중</time></span
-        >
-      </div>
-    </header>
-    <section id="neighborhood-bar" aria-label="우리 동네 설정"></section>
-    <main id="workspace" tabindex="-1">
+    </div><section id="neighborhood-bar" class="region-bar" aria-label="우리 동네 설정"></section>    <main id="workspace" tabindex="-1">
       <div class="loading-state" role="status">
         <h1>정책의 근거를 불러오고 있어요</h1>
         <p>공식 발표와 적용 지역을 함께 확인합니다</p>
@@ -65,11 +88,37 @@
         <a href="/app/api/policies">공개 정책 JSON 보기</a>
       </p></noscript
     >
-    <footer class="site-footer">
-      <strong>sepol</strong
-      ><span>정책 제안 &amp; 정책 비교</span
-      ><a href="?view=sources" data-view="sources">데이터와 지도 기준</a>
-    </footer>
+</div>  <footer class="site-footer">
+    <p class="footer-tagline"><span>정책 제안 &amp; 정책 비교</span></p>
+    <div class="footer-brand-wrap">
+      <div class="footer-wordmark">sepol</div>
+      <svg class="footer-flower" width="96" height="104" viewBox="0 0 110 120" fill="none" aria-hidden="true">
+        <ellipse cx="55" cy="27" rx="20" ry="25" fill="#a9cf77"/>
+        <ellipse cx="83" cy="60" rx="25" ry="20" fill="#8ec2d9"/>
+        <ellipse cx="55" cy="93" rx="20" ry="25" fill="#e8b7cd"/>
+        <ellipse cx="27" cy="60" rx="25" ry="20" fill="#ecd677"/>
+        <circle cx="55" cy="60" r="17" fill="#d7b26a"/>
+      </svg>
+    </div>
+
+    <div class="footer-columns">
+      <div>
+        <h4 class="footer-col-head">데이터 기준</h4>
+        <ul class="footer-links">
+          <li><a href="?view=sources" data-view="sources" data-section="data-sources">데이터 출처</a></li>
+          <li><a href="?view=sources" data-view="sources" data-section="data-method">데이터 수집 기준</a></li>
+        </ul>
+      </div>
+      <div>
+        <h4 class="footer-col-head">지도 기준</h4>
+        <ul class="footer-links">
+          <li><a href="?view=sources" data-view="sources" data-section="map-source">지도 출처</a></li>
+          <li><a href="?view=sources" data-view="sources" data-section="map-method">지도 표현 방식</a></li>
+        </ul>
+      </div>
+    </div>
+
+  </footer>
     <dialog id="policy-dialog" aria-labelledby="dialog-title">
       <div class="dialog-top">
         <h2 id="dialog-title"></h2>
@@ -87,6 +136,6 @@
       id="neighborhood-dialog"
       aria-labelledby="neighborhood-title"
     ></dialog>
-    <p id="toast" role="status" aria-live="polite"></p>
+    <p class="toast" id="toast" role="status" aria-live="polite"></p>
   </body>
 </html>

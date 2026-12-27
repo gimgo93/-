@@ -1,18 +1,5 @@
-/* Hallmark · shape: app screen · genre: editorial · theme: brand (warm paper and forest green by request) · redesign: full
- * nav: kept task tabs · signature: sourced policy index with neighborhood scope · states: loading, empty, error, full, submitting, receipt
- * axes: light/roman-serif/chromatic-green · posture: restrained · v2.0.0 */
-/* Hallmark · reworded "정책의 근거를 읽고, 변화가 닿는 곳을 봅니다." to "우리 동네 정책을 근거부터 살펴보세요." · 54 merges the contextual label into the heading */
-/* Hallmark · answered F7 · policy index uses rules, working forms use a tinted well, source articles remain unboxed; common field recipes preserve familiar controls */
-/* Hallmark · dismissed 3 · neighborhood form is three geographic selects, not icon tiles; prior side stripes removed */
-/* Hallmark · finish-review: subagent, ship; policy index desktop and mobile reviewed; other screens covered by functional responsive suite */
-/* Hallmark · pre-emit critique: P4 H4 E4 S4 R5 V4 · weakest: hierarchy, replaced repeated tiles with a ruled policy index */
-@import url("./editorial-tokens.css");
-@font-face {
-  font-family: Pretendard;
-  src: url("/app/fonts/PretendardVariable.woff2") format("woff2");
-  font-weight: 100 900;
-  font-display: swap;
-}
+@import url("./editorial-tokens.css?v=11");
+@scope (#workspace:not(.browse), dialog) {
 :root {font-family:var(--font-body);color:var(--ink);background:var(--paper);font-synthesis:none;}
 * {
   box-sizing: border-box;
@@ -1471,4 +1458,6 @@ a.skip-link{color:var(--ink);background:var(--paper)}.map-caption{color:var(--mu
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
   gap: 12px;
   margin-top: 14px;
+}
+
 }
