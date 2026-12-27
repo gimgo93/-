@@ -191,7 +191,7 @@ function card(p) {
   const pin = notice ? p.mapArea && noticeMapId(p.mapArea) : p.locations.length && p.id;
   return `<article class="policy-card${notice?" local-notice":""}">
     <div class="card-top"><div class="card-meta-top"><span class="card-region">${esc(p.region)}</span>
-      <span class="card-date">${esc(p.publishedAt)}</span></div>
+      <span class="card-date">${esc(p.publishedAt.slice(0,10))}</span></div>
       <h3 class="card-title"><button data-detail="${esc(p.id)}">${esc(p.title)}</button></h3>
       <div class="card-pills"><span class="status-pill status-open">${esc(notice?"입법예고":p.status)}</span>
       ${notice?"":`<span class="cat-pill cat-${tones[p.category]||"other"}">${esc(p.category)}</span>`}</div>
@@ -737,6 +737,11 @@ function render() {
   $("#workspace").classList.toggle("browse",browse);
   $("#browse-head").hidden=!browse;
   $("#neighborhood-bar").hidden=!browse&&state.view!=="map";
+  if (!$("#region-options")) {
+    const options=document.createElement("div");
+    options.id="region-options";
+    $("#neighborhood-bar").append(options);
+  }
   $("#region-options").innerHTML="";
   const visibleMap = state.view === "map" ? mapData() : null;
   $("#workspace").innerHTML = {
