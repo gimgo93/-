@@ -40,7 +40,7 @@ export async function readLatestNotices(ctx, {
 } = {}) {
   const scoped = !!(province && district && isOfficialArea(province, district));
   if ((province || district) && !scoped) throw Error("Unknown notice area");
-  const scopeKey = scoped ? `local-notices:v1:${normalized(province)}:${normalized(district)}` : "local-notices:v1:global";
+  const scopeKey = scoped ? `local-notices:v2:${normalized(province)}:${normalized(district)}` : "local-notices:v2:global";
   const cache = typeof caches !== "undefined" ? caches.default : null;
   const cacheKey = new Request("https://ageclan.com/app/internal-cache/" + encodeURIComponent(scopeKey));
   const stored = await readStoredSnapshot(db, scopeKey);
@@ -50,12 +50,13 @@ export async function readLatestNotices(ctx, {
   if (!refresh && cached && Date.now() - Date.parse(cached.fetchedAt) < freshness) return cached;
   try {
     const fetched = scoped
-      ? await fetchLocalNoticesForArea(district)
+      ? await fetchLocalNoticesForArea(district,province)
       : await fetchLocalNotices();
     const selected = scoped
       ? fetched.filter((item) => noticeMatchesArea(item, province, district))
       : fetched;
-    const items = selected.slice(0, 6).map((item) => withArea(localNoticePolicy(item)));
+    const items = [...new Map(selected.map(item=>[item.id,item])).values()]
+      .sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)).slice(0, 6).map((item) => withArea(localNoticePolicy(item)));
     const latest = {
       status: "live",
       scope: scoped ? "local" : "nationwide",
@@ -75,7 +76,7 @@ export async function readLatestNotices(ctx, {
     return {
       status: "stale",
       scope: scoped ? "local" : "nationwide",
-      items: cached?.items ?? localNotices.slice(0, 6),
+      items: cached?.items ?? localNotices.filter(p=>!scoped||noticeMatchesArea(p,province,district)).slice(0,6),
       fetchedAt: cached?.fetchedAt ?? snapshot.collectedAt,
     };
   }
@@ -85,5 +86,5 @@ export async function findLocalNotice(id, ctx) {
   if (!localNoticeNumber(id)) return null;
   return noticeById.get(id) ??
     (await readLatestNotices(ctx)).items.find((item) => item.id === id) ??
-    await fetchLocalNotice(id).catch(() => null);
+    await fetchLocalNotice(id).then(p=>p && withArea(p)).catch(() => null);
 }

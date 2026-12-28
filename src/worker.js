@@ -1,4 +1,5 @@
 import {ensureDiscussion,discussion,parsePoll,pollFields,pollResult} from "./discussion.js";
+import { regionalPolicies, supportRetrievedAt } from "./regional-support.js";
 import { getCatalog, readPublicFeed } from "./catalog.js";
 import { validateFeedback } from "./policy-tools.js";
 import { findLocalNotice, localNotices, readLatestNotices } from "./policy-directory.js";
@@ -46,7 +47,7 @@ const feedbackLimited = () =>
 async function api(request, env, url, ctx) {
   const catalog = getCatalog();
   if (url.pathname === "/app/api/policies" && request.method === "GET")
-    return json({ ...catalog, localNotices });
+    return json({ ...catalog, regionalPolicies, supportRetrievedAt, localNotices });
   if (url.pathname === "/app/api/local-notices" && request.method === "GET") {
     const province = url.searchParams.get("province") || "";
     const district = url.searchParams.get("district") || "";
@@ -167,6 +168,7 @@ async function api(request, env, url, ctx) {
   const poll=parsePoll(input?.poll);
   if(poll===false) return json({error:"질문과 서로 다른 선택지 2~6개를 입력해 주세요"},400);
   const policy = catalog.policies.find((item) => item.id === input?.policyId) ??
+    regionalPolicies.find((item) => item.id === input?.policyId) ??
     localNotices.find((item) => item.id === input?.policyId);
   if (!input?.neighborhoodCode)
     return json({ error: "의견을 남길 읍·면·동을 골라 주세요" }, 400);

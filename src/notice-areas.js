@@ -32,8 +32,11 @@ export function isOfficialArea(province, district) {
 }
 
 export function noticeMatchesArea(item, province, district) {
-  const region = key(item.region || "");
-  return region.includes(key(province)) && region.includes(key(district));
+  const area=noticeArea(item);
+  if (!area || key(area.province)!==key(province)) return false;
+  if (!area.district) return province==="세종특별자치시";
+  return key(district)===key(area.district) ||
+    key(district).replace(/^(.+?시).+구$/,"$1")===key(area.district);
 }
 
 function representativePoint(centers) {
@@ -47,7 +50,9 @@ function representativePoint(centers) {
     distance(point) < distance(closest) ? point : closest);
 }
 
-const verifiedGoseongNotices = new Set(["local-358531", "local-358827", "local-358867"]);
+const verifiedGoseongNotices = new Set(["local-358531", "local-358827", "local-358867",
+  // Verified in the 6530000 provincial list on 2026-12-28 (KST).
+  "local-360327","local-359935","local-359765","local-359687"]);
 
 export function noticeArea(item) {
   const candidates = byDistrict.get(key(item.region)) ?? [];
@@ -55,7 +60,7 @@ export function noticeArea(item) {
     (verifiedGoseongNotices.has(item.id) && item.region === "고성군"
       ? areas.get(key("강원특별자치도 고성군"))
       : candidates.length === 1 ? candidates[0]
-        : candidates.find((candidate) => key(item.title).includes(key(candidate.label))));
+        : candidates.find((candidate) => key(item.title || "").includes(key(candidate.label))));
   if (!area) return null;
   if (!area.point) {
     const { label, province, district, centers } = area;

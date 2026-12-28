@@ -62,9 +62,19 @@ export async function fetchLocalNotices(query = "") {
   return parseLocalNotices(await readHTML(LOCAL_NOTICE_SOURCE + "/list" + query));
 }
 
-export async function fetchLocalNoticesForArea(district) {
-  const query = "?lsNm=" + encodeURIComponent(district);
-  return fetchLocalNotices(query);
+// Published local-government codes in the official notice search form.
+const provinceCodes = {
+  서울특별시:611, 부산광역시:626, 대구광역시:627, 인천광역시:628, 전남광주통합특별시:613,
+  대전광역시:630, 울산광역시:631, 세종특별자치시:569, 경기도:641, 강원특별자치도:653,
+  충청북도:643, 충청남도:644, 전북특별자치도:654, 경상북도:647, 경상남도:648, 제주특별자치도:650,
+};
+export async function fetchLocalNoticesForArea(district, province) {
+  const name = district.replace(/\s/g,"").replace(/^(.+?시).+구$/,"$1");
+  const term = province==="세종특별자치시" ? "세종" : name;
+  const query = new URLSearchParams({lsNm:term,cptOfiOrgCd:provinceCodes[province]+"0000"});
+  const items=await fetchLocalNotices("?"+query);
+  // The source sometimes omits the province for homonymous districts.
+  return items.map(p=>p.region===name ? {...p,region:province+" "+name}:p);
 }
 
 export async function fetchLocalNotice(id) {

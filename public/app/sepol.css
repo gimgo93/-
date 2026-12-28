@@ -1039,3 +1039,69 @@ body dialog{margin:auto;padding:24px;width:min(680px,94vw);background:white;bord
 }
 #workspace .feedback-item{overflow:visible}
 #workspace #feedback-form{overflow:visible}
+/* Regional discovery */
+.section-shortcuts{display:flex;gap:8px;flex-wrap:wrap;margin:-8px 0 28px}
+.section-shortcuts .chip-btn{border-color:var(--line-card);background:var(--bg-card);font-size:14px;padding:8px 15px}
+.section-shortcuts .chip-btn:hover,.section-shortcuts .chip-btn:focus-visible{background:var(--status-open-bg)}
+.section-title[tabindex]{scroll-margin-top:20px}
+.section-title[tabindex]:focus{outline:none}
+#workspace .section-title{font-weight:700;letter-spacing:-.035em}
+#workspace .section-header{flex-wrap:wrap;gap:10px}
+#workspace .apply-period{font-size:13px;line-height:1.5;color:var(--ink-label);margin-bottom:10px}
+#workspace .search-panel{padding:24px 20px;margin-bottom:18px}
+#workspace .search-tabs{margin-bottom:18px}
+#workspace .search-input{background:white;width:100%;min-width:0}
+.directory-controls{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:14px;flex-wrap:wrap}
+.directory-controls select,.directory-controls button{border-radius:16px;border:1px solid var(--line-chip);background:var(--bg-card);font-size:13px;padding:6px 12px;min-height:34px}
+.directory-summary{font-size:14px;margin:0 0 12px;color:var(--ink-label)}
+.directory-summary strong{color:var(--ink-primary);font-weight:700}
+.blank{padding:20px;border-radius:12px;background:white;color:var(--ink-label);grid-column:1/-1;font-size:14px}
+#workspace .nat-region{white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
+#workspace .nat-title{line-height:1.55;text-align:left;word-break:keep-all;overflow-wrap:anywhere}
+#workspace .nat-action{min-width:0}
+#workspace .card-title{overflow-wrap:anywhere;word-break:keep-all}
+#workspace .section-sub{font-size:13px;line-height:1.6;word-break:keep-all}
+#workspace .national-row{grid-template-columns:minmax(105px,145px) minmax(0,1fr) 96px 86px 64px}
+#workspace .national-row .status-pill{white-space:nowrap}
+#workspace .map-notice-results{margin-bottom:16px}
+#workspace .map-notice-results button{text-align:left;white-space:normal}
+#workspace #region-options{display:contents}
+@media(max-width:960px){
+ #workspace .national-row{grid-template-columns:108px minmax(0,1fr) 74px 60px}
+}
+@media(max-width:760px){
+ #workspace .national-row{grid-template-columns:minmax(0,1fr) auto;gap:9px}
+ #workspace .nat-date{display:block;grid-column:1;grid-row:3;text-align:left}
+ #workspace .nat-action{grid-row:3;grid-column:2;justify-content:flex-end}
+ #workspace .section-title{font-size:19px}
+ #workspace .search-panel{padding:20px 12px}
+ #workspace .section-title-wrap{display:grid;gap:3px;flex:1;min-width:0}
+ #workspace .chip-btn,.refresh-btn{white-space:nowrap}
+ #workspace .policy-grid{gap:12px}
+ #workspace .policy-card{padding:16px}
+ #workspace .card-actions{gap:8px;padding-top:12px}
+ #workspace .card-title{font-size:16px;line-height:1.5}
+ #workspace .section-block{margin-bottom:32px}
+ .section-shortcuts{gap:6px}
+ .section-shortcuts .chip-btn{padding:7px 10px;font-size:13px}
+ .directory-controls{gap:5px}
+ .directory-controls select,.directory-controls button{font-size:12px;padding:5px 7px}
+ .directory-controls select:first-child{max-width:45%}
+ .region-bar .legend-row{display:none}
+}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+#workspace .directory-controls select{max-width:100%}
+#workspace .national-row .nat-title{min-width:0}
+#workspace .card-top{flex:1}
+#workspace .card-pills{margin:0 0 14px}
+#workspace .card-meta-top{align-items:baseline}
+#workspace .card-region{word-break:keep-all;overflow-wrap:anywhere}
+#workspace .card-actions .action-btn{min-height:34px}
+#workspace .section-shortcuts .chip-btn:focus-visible{outline:2px solid var(--cat-urban-ink)}
+#workspace .section-shortcuts .chip-btn:hover{background:var(--status-open-bg)}
+@media(max-width:480px){
+ #workspace .directory-controls select:first-child{max-width:42%}
+ #workspace .card-actions .action-btn{padding:0 10px}
+ #workspace .refresh-btn{align-self:flex-start}
+ #workspace .section-shortcuts .chip-btn{flex:1;padding:8px 4px}
+}

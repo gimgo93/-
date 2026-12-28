@@ -47,10 +47,10 @@ try {
     await page.waitForSelector("#latest-notice-list article");
     const report=await page.evaluate(async()=>{
       const d=await fetch("/app/api/policies").then(r=>r.json());
-      const required=[...d.policies,...d.localNotices].map(p=>p.id);
+      const required=[...d.policies,...d.regionalPolicies,...d.localNotices].map(p=>p.id);
       while(document.querySelector("[data-action=more-local-notices]"))
         document.querySelector("[data-action=more-local-notices]").click();
-      const ids=[...document.querySelectorAll("#reviewedGrid h3 [data-detail],#local-notice-list .nat-title")].map(b=>b.dataset.detail);
+      const ids=[...document.querySelectorAll("#reviewedGrid h3 [data-detail],#latest-notice-list h3 [data-detail],#local-notice-list .nat-title")].map(b=>b.dataset.detail);
       return [ids.length===new Set(ids).size,required.every(id=>ids.includes(id))];
     });
     assert.deepEqual(report,[true,true]);
@@ -95,11 +95,15 @@ try {
   );
   results.push("동네 맞춤 최신 공고와 ‘새로 확인’ 원본 재조회");
   results.push("시·도/시군구/동 직접 선택·맞춤 정책·새로고침 저장");
-  await page.click("[data-action=toggle-local]");
+  await page.click("[data-action=region-list]");
+  assert.equal(await page.$eval("#directory-province",e=>e.value),"경상북도");
+  assert.equal(await page.$("#local-notice-list .local-notice"),null);
+  await page.click("[data-action=reset-directory]");
   assert.equal(await page.$$("#reviewedGrid .policy-card").then((a) => a.length), 4);
   await page.click("[data-neighborhood=clear]");
-  await page.click(".policy-card [data-save]");
-  await page.click(".policy-card:nth-child(2) [data-save]");
+  await page.waitForSelector("#latest-notice-list .local-notice");
+  await page.click("#reviewedGrid .policy-card [data-save]");
+  await page.click("#reviewedGrid .policy-card:nth-child(2) [data-save]");
   await page.click("nav [data-view=compare]");
   await page.waitForSelector(".comparison");
   assert.equal(await page.$$eval(".comparison thead th", (a) => a.length), 3);
@@ -141,9 +145,9 @@ try {
   await page.waitForSelector("#latest-notice-list .local-notice");
   assert.equal(await page.$$("main input[type=search]").then((fields) => fields.length), 1);
   await page.click('[data-tab="policy"]');
-  assert.equal(await page.$$("#local-notice-list .policy-card").then(a=>a.length),12);
+  assert.equal(await page.$$("#local-notice-list .reviewed-policy").then(a=>a.length),12);
   await page.click('[data-tab="notice"]');
-  assert.equal(await page.$("#local-notice-list .policy-card"),null);
+  assert.equal(await page.$("#local-notice-list .reviewed-policy"),null);
   await page.click('[data-tab="all"]');
   await page.type("#local-notice-search", "돌봄");
   await page.waitForSelector('.related-search [data-search-term="복지"]');
@@ -158,7 +162,7 @@ try {
   assert.equal(await page.$(".hero-facts"), null);
   assert.equal(await page.$eval(".site-footer span", (e) => e.textContent), "정책 제안 & 정책 비교");
   await page.type("#local-notice-search", "가평");
-  assert.match(await page.$eval("#local-notice-list .policy-card", (e) => e.textContent), /가평/);
+  assert.match(await page.$eval("#local-notice-list", (e) => e.textContent), /가평/);
   assert.equal(await page.$$("#latest-notice-list .local-notice").then((a) => a.length), 6);
   for (const city of ["거제", "상주", "김천"]) {
     await page.$eval("#local-notice-search", (input, value) => {
@@ -185,10 +189,10 @@ try {
     '#policy-choices [data-pick]',
     (e) => e.dataset.pick,
   );
-  assert.match(id, /^local-/);
+  assert.match(id, /^(local-|biz-)/);
   await page.click("#policy-choices [data-pick]");
   const publication = await page.$eval("#feedback-policy-date", (e) => e.textContent);
-  assert.match(publication, /정책 발표·공고일 2026/);
+  assert.match(publication, /(정책 발표·공고일|기업마당 등록일) 2026/);
   await page.type("#feedback-title", "자동 UI 검증용 공개 의견");
   await page.type(
     "#feedback-content",

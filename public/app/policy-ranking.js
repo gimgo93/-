@@ -1,4 +1,4 @@
-import { coverageFor } from "./neighborhood.js?v=4";
+import { coverageFor } from "./neighborhood.js?v=5";
 
 const timeSignals = {
   "gg-firetf-20261026": { targetMonth: "2026-12" },

@@ -1,7 +1,8 @@
-import { setupNeighborhood } from "./neighborhood-ui.js?v=11";
-import { coverageFor } from "./neighborhood.js?v=4";
+import {newestFirst,regionPolicies,isNotice,typeLabel,rowProvince,matchesSearch,nationalDirectory,visibleNotices} from "./discovery.js?v=1";
+import { setupNeighborhood } from "./neighborhood-ui.js?v=14";
+import { coverageFor } from "./neighborhood.js?v=5";
 import { relatedSearchTerms } from "./search-suggestions.js?v=1";
-import { comparePolicies } from "./policy-ranking.js?v=1";
+import { comparePolicies } from "./policy-ranking.js?v=2";
 const $ = (s) => document.querySelector(s);
 const esc = (v) =>
   String(v ?? "").replace(
@@ -57,7 +58,7 @@ const state = {
   latestLoading: false,
   latestRequestId: 0,
   localSearch: "",
-  localLimit: 6,
+  localLimit: 12,
   extraPolicy: null,
   feed: null,
   feedLoading: false,
@@ -69,13 +70,24 @@ let map = null,
 let localOnly = !(state.view === "map" && state.selected?.startsWith("area:"));
 const neighborhood = setupNeighborhood({
   onChange: () => {
-    areaFilter="전체";
+    directoryProvince="";
+    directorySort="newest";
+    searchType="all";
+    state.localSearch="";
+    state.localLimit=12;
     localOnly = true;
-    if (state.view === "write") return;
+    if (state.view === "write") {state.latestNotices=null;loadLatestNotices();return;}
     state.region = "all";
     state.search = "";
     state.category = "all";
     state.selected = null;
+    if(state.view==="map"){
+      state.latestNotices=null;
+      sync(true);
+      render();
+      loadLatestNotices();
+      return;
+    }
     state.view = "discover";
     state.latestNotices = null;
     sync(true);
@@ -101,11 +113,9 @@ function toast(message) {
 function policies() {
   return state.catalog?.policies || [];
 }
-const newestFirst = (a, b) => b.publishedAt.localeCompare(a.publishedAt);
 const inNeighborhood = (p) =>
   !neighborhood.current || !localOnly || !!coverageFor(p, neighborhood.current);
-const policyMatches = (p, query) =>
-  [p.title, p.summary, p.region, p.audience, p.sourceTitle].join(" ").toLowerCase().includes(query);
+const policyMatches = matchesSearch;
 function filtered() {
   const q = state.search.trim().toLowerCase();
   return policies()
@@ -166,8 +176,7 @@ function filters() {
       "",
     )}</select></label><label for="region-filter">적용 지역<select id="region-filter">${[
     ["all", "모든 지역"],
-    ["경기도", "경기도 관련"],
-    ["서울특별시", "서울 행사 지역"],
+    ...[...new Set(policies().filter(p=>p.province).map(p=>p.province))].sort((a,b)=>a.localeCompare(b,"ko")).map(province=>[province,province]),
     ["nationwide", "전국 정책"],
   ]
     .map(
@@ -176,8 +185,8 @@ function filters() {
     )
     .join("")}</select></label>${suggestions.length ? `<div class="related-search" aria-label="관련 검색어"><span>함께 찾기</span>${suggestions.map((term) => `<button type="button" data-search-term="${esc(term)}">${esc(term)}</button>`).join("")}</div>` : ""}</div>`;
 }
-const tones = { 환경:"env", 의료:"health", 교통:"culture", 복지:"welfare", "산업·일자리":"economy", 교육:"urban" };
-let areaFilter = "전체", searchType = "all";
+const tones = { 경영:"urban", 금융:"economy", 기술:"culture", 창업:"env", 내수:"economy", 수출:"culture", 인력:"welfare", 환경:"env", 의료:"health", 교통:"culture", 복지:"welfare", "산업·일자리":"economy", 교육:"urban" };
+let directoryProvince="",directorySort="newest",searchType="all";
 const savedNotices = new Map();
 const allNotices = () => [...new Map([...(state.catalog.localNotices || []), ...(state.latestNotices?.items || []), ...savedNotices.values()].map(p=>[p.id,p])).values()];
 function comparisonRows() {
@@ -188,11 +197,12 @@ function comparisonRows() {
 }
 function card(p) {
   const notice = p.id.startsWith("local-"), saved = state.saved.has(p.id);
-  const pin = notice ? p.mapArea && noticeMapId(p.mapArea) : p.locations.length && p.id;
+  const pin = p.mapArea ? noticeMapId(p.mapArea) : !notice && p.locations.length && p.id;
   return `<article class="policy-card${notice?" local-notice":""}">
-    <div class="card-top"><div class="card-meta-top"><span class="card-region">${esc(p.region)}</span>
-      <span class="card-date">${esc(p.publishedAt.slice(0,10))}</span></div>
+    <div class="card-top"><div class="card-meta-top"><span class="card-region">${esc(p.mapArea?.label||p.region)}</span>
+      <span class="card-date">${p.kind==="support"?"등록 ":""}${esc(p.publishedAt.slice(0,10))}</span></div>
       <h3 class="card-title"><button data-detail="${esc(p.id)}">${esc(p.title)}</button></h3>
+      ${p.kind==="support"?`<p class="apply-period">신청기간 · ${esc(p.period)}</p>`:""}
       <div class="card-pills"><span class="status-pill status-open">${esc(notice?"입법예고":p.status)}</span>
       ${notice?"":`<span class="cat-pill cat-${tones[p.category]||"other"}">${esc(p.category)}</span>`}</div>
     </div><div class="card-actions">
@@ -201,32 +211,30 @@ function card(p) {
       ${pin?`<button class="action-btn" data-map="${esc(pin)}">지도</button>`:notice?`<button class="action-btn" data-write="${esc(p.id)}">의견 남기기</button>`:`<button class="action-btn" data-detail="${esc(p.id)}">적용 범위</button>`}
     </div></article>`;
 }
-function featured() {
-  const home=neighborhood.current;
-  const ranked=policies().filter(inNeighborhood).filter(p=>areaFilter==="전체"||p.region.includes(areaFilter))
-    .sort((a,b)=>comparePolicies(a,b,home,newestFirst));
-  if(!home||!localOnly) return ranked.slice(0,4);
-  const city=ranked.filter(p=>coverageFor(p,home).startsWith("같은"));
-  const local=state.catalog.localNotices.filter(p=>localNoticeRank(p)===0).sort(newestFirst);
-  if(!local.length) local.push(...(state.latestNotices?.items||[]).filter(p=>localNoticeRank(p)===0));
-  return [...city,...local,...ranked.filter(p=>!city.includes(p))].slice(0,4);
+function featured(){
+  return regionPolicies(policies(),neighborhood.current);
 }
-function discover() {
-  const home=neighborhood.current;
-  const rows=featured();
-  $("#region-options").innerHTML = home ?
-    `<button class="chip-btn" data-action="toggle-local">${localOnly?"전체 정책 보기":"우리 동네 기준으로 보기"}</button>` :
-    ["전체","경기도","가평군","안산시","전국"].map(label=>`<button class="chip-btn ${label===areaFilter?"is-selected":""}" data-action="area" data-area="${label}">${label}</button>`).join("");
-  const reviewed = `<section class="section-block" aria-labelledby="reviewed-heading">
-    <div class="section-header"><div class="section-title-wrap"><h2 class="section-title" id="reviewed-heading">검토한 정책${rows.some(p=>p.id.startsWith("local-"))?" · 지역 입법예고":""}</h2>
-    <span class="section-sub">${home && localOnly ? esc(home.town) : areaFilter} 기준</span></div></div>
-    <div class="policy-grid" id="reviewedGrid">${rows.map(card).join("")||"이 지역의 검토 정책이 없어요"}</div>
-</section>`;
+function currentNotices(){
+  return visibleNotices(state.latestNotices,state.catalog.localNotices,neighborhood.current);
+}
+const sectionLinks=[
+  ["reviewed-heading","지역 정책"],["more-heading","지역 입법 예고"],["search-heading","전국 목록"]
+];
+function discover(){
+  const home=neighborhood.current, rows=featured();
+  $("#region-options").innerHTML=home?"":'<button class="chip-btn" data-neighborhood="open">동네 선택</button>';
+  const reviewed=`<section class="section-block" aria-labelledby="reviewed-heading">
+    <div class="section-header"><div class="section-title-wrap"><h2 tabindex="-1" class="section-title" id="reviewed-heading">지역 정책</h2>
+    <span class="section-sub">${home ? esc(home.district)+" · "+esc(home.province)+" 소관" : "전국 지역별 공고"}</span></div>
+    <button class="chip-btn explore-region" data-action="region-list">${home?"시·도 정책 더 보기":"정책 더 보기"}</button></div>
+    <div class="policy-grid" id="reviewedGrid">${rows.map(card).join("")||'<p class="blank">이 지역에서 확인한 정책이 없어요</p>'}</div>
+  </section>`;
+
   const latest = `    <section class="section-block" aria-labelledby="more-heading">
       <div class="section-header">
         <div class="section-title-wrap">
-          <h2 class="section-title" id="more-heading">더 많은 정책</h2>
-          <span class="section-sub" id="latest-label">${latestLabel()}</span>
+          <h2 tabindex="-1" class="section-title" id="more-heading">지역 입법 예고</h2>
+          <span class="section-sub" id="latest-label" role="status">${latestLabel()}</span>
         </div>
         <button type="button" class="refresh-btn" data-action="refresh-local-notices" ${state.latestLoading?"disabled":""}>
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -236,7 +244,9 @@ function discover() {
           <span>새로 확인</span>
         </button>
       </div><div id="latest-notice-list">${latestNoticeList()}</div></section>`;
-  return (reviewed+latest)+`    <section class="section-block" aria-labelledby="search-heading">
+  return `<div class="section-shortcuts" aria-label="목록 바로가기">${sectionLinks.map(([id,title])=>`<button class="chip-btn" data-action="jump" data-target="${id}">${title}</button>`).join("")}</div>`+
+    reviewed+latest+`<section class="section-block" aria-labelledby="search-heading">
+      <div class="section-header"><h2 class="section-title" tabindex="-1" id="search-heading">전국 정책 &amp; 입법예고 목록</h2></div>
       <div class="search-panel">
         <div class="search-tabs" role="tablist">
           <button type="button" class="search-tab ${searchType==="all"?"is-active":""}" role="tab" aria-selected="${searchType==="all"}" data-action="tab" data-tab="all">통합검색</button>
@@ -244,11 +254,8 @@ function discover() {
           <button type="button" class="search-tab ${searchType==="notice"?"is-active":""}" role="tab" aria-selected="${searchType==="notice"}" data-action="tab" data-tab="notice">입법예고</button>
         </div>
 
-        <h2 class="search-title" id="search-heading">정책과 입법예고를 한번에 검색해보세요</h2>
-        <p class="search-hint">예) 스마트, 기본소득, 공공데이터</p>
-
         <form class="search-form" id="searchForm">
-          <input type="search" class="search-input" id="local-notice-search" value="${esc(state.localSearch)}" placeholder="검색어 입력" aria-label="정책 및 입법예고 검색어 입력">
+          <input type="search" class="search-input" id="local-notice-search" value="${esc(state.localSearch)}" placeholder="지역, 정책명, 공고번호 검색" aria-label="정책 및 입법예고 검색어 입력">
           <button type="submit" class="search-submit" aria-label="검색">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="11" cy="11" r="7"/>
@@ -256,6 +263,7 @@ function discover() {
             </svg>
           </button>
         </form>
+        ${directoryControls()}
       </div><div id="local-notice-list">${localNoticeList()}</div></section>`;
 }
 
@@ -269,14 +277,14 @@ function mapNotices() {
   const q = state.search.trim().toLowerCase().replace(/\s+/g, "");
   const home = neighborhood.current;
   const groups = new Map();
-  for (const notice of allNotices()) {
+  for (const notice of [...allNotices(),...policies().filter(p=>p.kind==="support")]) {
     const area = notice.mapArea;
-    if (!area || state.category !== "all") continue;
+    if (!area || (state.category!=="all"&&notice.category!==state.category)) continue;
     if (state.region !== "all" && !area.label.includes(state.region)) continue;
     if (home && localOnly &&
       (home.province !== area.province || (area.district &&
         !home.district.replace(/\s+/g, "").startsWith(area.district.replace(/\s+/g, ""))))) continue;
-    if (q && !`${area.label}${notice.title}`.toLowerCase().replace(/\s+/g, "").includes(q)) continue;
+    if(q && !matchesSearch(notice,state.search)) continue;
     const id = noticeMapId(area);
     if (!groups.has(id)) groups.set(id, { ...area, id, notices: [] });
     groups.get(id).notices.push(notice);
@@ -298,14 +306,18 @@ function mapDetail(p) {
   return `${badge(p)}<h2>${esc(p.title)}</h2><p>${prose(p.summary)}</p><p><strong>원문이 설명한 지역</strong> ${esc(p.region)}</p><p class="small">${prose(p.locationEvidence)}</p><div class="button-row"><button class="button compact" data-detail="${p.id}">근거·위치 기준 보기</button><button class="button compact" data-save="${p.id}" aria-pressed="${state.saved.has(p.id)}">${state.saved.has(p.id) ? "✓ 비교에 담음" : "비교에 담기"}</button></div>`;
 }
 function areaDetail(area) {
-  return `<h2>${esc(area.label)} 입법예고 ${area.notices.length}건</h2><p class="small">지자체 대표 위치 · 공고별 위치는 원문에서 확인해 주세요</p><div class="map-notice-results">${area.notices.map((notice) => noticeCard(notice)).join("")}</div>`;
+  const support=area.notices.filter(p=>p.kind==="support");
+  const notices=area.notices.filter(isNotice);
+  return `<h2>${esc(area.label)}</h2><p class="small">지자체 대표 위치 · 실제 사업 위치는 공고 원문에서 확인해 주세요</p>
+    ${support.length?`<h3>지원사업 ${support.length}건</h3><div class="map-notice-results">${support.map(p=>`<article class="local-notice"><button class="text-button" data-detail="${p.id}">${esc(p.title)}</button><p class="small">신청기간 · ${esc(p.period)}</p></article>`).join("")}</div>`:""}
+    ${notices.length?`<h3>입법예고 ${notices.length}건</h3><div class="map-notice-results">${notices.map(p=>noticeCard(p)).join("")}</div>`:""}`;
 }
 function mapView({ rows, groups, area, policy }) {
   const noticeCount = groups.reduce((sum, group) => sum + group.notices.length, 0);
   const choices = rows.map((p) => `<button class="map-choice" data-map-select="${esc(p.id)}" aria-pressed="${policy?.id === p.id}"><strong>${esc(p.title)}</strong><span>${esc(p.region)}</span></button>`).join("");
-  const areas = groups.map((g) => `<button class="map-choice" data-map-select="${esc(g.id)}" aria-pressed="${area?.id === g.id}"><strong>${esc(g.label)}</strong><span>입법예고 ${g.notices.length}건</span></button>`).join("");
-  const list = `${areas ? `<h2>지자체 입법예고 · ${noticeCount}건</h2>${areas}` : ""}${choices ? `<h2>검토한 정책 · ${rows.length}건</h2>${choices}` : ""}`;
-  return `<div class="page-top"><h1>어디에 닿는 정책일까요?</h1><div class="button-row"><button class="button" data-action="map-overview">표시 지역 전체 보기</button></div></div><p class="section-intro">보라색 숫자에 묶인 지자체 입법예고 ${noticeCount}건을 확인할 수 있어요</p>${filters()}<div class="map-layout"><div class="map-list" aria-label="지도에서 볼 지역과 정책">${list || empty("지도에 표시할 자료가 없어요", "다른 검색어나 필터를 선택해 주세요")}</div><section class="map-panel"><div id="policy-map" class="map-canvas" role="region" aria-label="공개 정책과 지자체 입법예고 지도"></div><div class="map-caption" id="map-caption">보라: 지자체 대표 위치 · 숫자는 공고 건수<br>파랑: 행정구역 대표 위치 / 초록: 시설·역 주변 / 주황: 행사 지역 · 사업 경계 표시 제외 <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">지도 오류 제보</a></div><div class="map-detail">${area ? areaDetail(area) : mapDetail(policy || rows[0])}</div></section></div>`;
+  const areas = groups.map((g) => `<button class="map-choice" data-map-select="${esc(g.id)}" aria-pressed="${area?.id === g.id}"><strong>${esc(g.label)}</strong><span>공고 ${g.notices.length}건</span></button>`).join("");
+  const list = `${areas ? `<h2>지원사업·입법예고 · ${noticeCount}건</h2>${areas}` : ""}${choices ? `<h2>검토한 정책 · ${rows.length}건</h2>${choices}` : ""}`;
+  return `<div class="page-top"><h1>어디에 닿는 정책일까요?</h1><div class="button-row"><button class="button" data-action="map-overview">표시 지역 전체 보기</button></div></div><p class="section-intro">보라색 숫자에 묶인 지원사업·입법예고 ${noticeCount}건을 확인할 수 있어요</p>${filters()}<div class="map-layout"><div class="map-list" aria-label="지도에서 볼 지역과 정책">${list || empty("지도에 표시할 자료가 없어요", "다른 검색어나 필터를 선택해 주세요")}</div><section class="map-panel"><div id="policy-map" class="map-canvas" role="region" aria-label="공개 정책과 지자체 입법예고 지도"></div><div class="map-caption" id="map-caption">보라: 지자체 대표 위치 · 숫자는 공고 건수<br>파랑: 행정구역 대표 위치 / 초록: 시설·역 주변 / 주황: 행사 지역 · 사업 경계 표시 제외 <a href="https://www.openstreetmap.org/fixthemap" target="_blank" rel="noopener">지도 오류 제보</a></div><div class="map-detail">${area ? areaDetail(area) : policy||rows.length ? mapDetail(policy || rows[0]) : groups.length ? areaDetail(groups[0]) : mapDetail(null)}</div></section></div>`;
 }
 function updateMapSelection(id, html) {
   state.selected = id;
@@ -343,7 +355,7 @@ function mountMap({ rows, groups, area, policy }) {
   }
   for (const group of groups) {
     const point = [group.latitude, group.longitude];
-    const label = `${group.label} 입법예고 ${group.notices.length}건`;
+    const label = `${group.label} 공고 ${group.notices.length}건`;
     const selected = group.id === area?.id;
     const marker = L.marker(point, {
       title: label,
@@ -402,7 +414,7 @@ function compare() {
                 : "원문 검토에서 확인하지 않음",
           ],
           [
-            "발표일 / 검토일",
+            "발표·등록일 / 확인일",
             (p) => `${date(p.publishedAt)} / ${esc(p.reviewedAt)}`,
           ],
           ["출처", (p) => outLink(p.sourceUrl, esc(p.sourceName))],
@@ -422,7 +434,7 @@ function compare() {
   }<p class="review-notes policy-promise"><strong>한눈에 비교, 분석</strong></p>`;
 }
 function sourcesView() {
-  return `<h1>데이터와 지도 기준</h1><p class="section-intro">접근·가공 조건과 제공 상태를 확인해 실제 연동 자료와 원문 검토 자료를 구분했어요</p><div id="data-sources" class="sources-grid">${state.catalog.sources.map((s) => `<article class="source-card"><h2>${esc(s.name)}</h2><span class="source-state">${esc(s.status)}</span><p>${prose(s.access)}</p><div class="button-row">${outLink(s.docs, "공식 안내")}${outLink(s.url, "자료 보기")}</div></article>`).join("")}</div><section class="method-section"><div class="result-heading"><div><h2>방금 공개된 보도자료</h2><p class="small">행정안전부의 공개 RSS 제목과 원문 링크를 검토한 정책 12건과 별도로 표시해요</p></div><button class="button compact" data-action="refresh-feed">${icon("refresh-cw")}목록 확인</button></div><div id="feed-result">${feedHTML()}</div></section><section id="data-method" class="method-section"><h2>정책을 가공한 기준</h2><ol><li>공식 원문의 공공누리 제1유형을 확인한 12건을 선별했습니다<br>공식 청원이나 주민이 작성한 의견으로 바꾸어 표시하지 않습니다</li><li>핵심 내용·대상·지역·추진 상태를 따로 정리했습니다<br>원문의 사실과 편집자의 판단을 구분하며, 요약은 원문을 대신하는 신청 안내가 아닙니다</li><li>예산·동의 수·심각도·성과 점수는 만들지 않았습니다<br>금액은 원문에서 확인한 경우에만 표시합니다</li><li>사업이 계획인지, 완료 발표인지, 조건부 대책인지 구분했습니다<br>과거 발표의 모집상태를 현재 진행 중으로 간주하지 않습니다</li><li>시민 의견은 실제 접수한 내용만 별도 DB에 저장합니다<br>이전 합성 예시 의견은 공개 목록과 API에서 제외했습니다</li></ol><p class="small">목록 검토일: ${esc(state.catalog.reviewedAt)} / ${prose(state.catalog.scopeNote)}</p><a href="/app/api/policies">가공된 정책 JSON 보기</a></section><section id="map-method" class="method-section"><h2>지도 표시 기준</h2><ul><li>원문이 명시한 지역·역·시설명만 위치 검색에 사용했습니다<br>장소명이 모호하거나 검색 대상이 다르면 정확한 시설 위치로 채택하지 않았습니다</li><li>파랑은 행정구역 대표 위치, 초록은 시설·역 주변, 주황은 행사 지역입니다<br>정확한 사업 경계나 수혜 범위를 뜻하지 않습니다</li><li>전국·광역 정책은 청사 주소 한 점으로 표시하지 않습니다<br>행사장은 정책 전체의 적용 범위와 구분합니다</li><li id="map-source">배경 지도·좌표는 © OpenStreetMap contributors, ODbL입니다<br>장소 좌표는 Nominatim을 제한된 횟수로 조회·캐시했고, 실시간 주소 검색은 제공하지 않습니다</li></ul><div class="button-row">${outLink("https://www.openstreetmap.org/copyright", "지도 저작권")}${outLink("https://operations.osmfoundation.org/policies/nominatim/", "좌표 조회 이용 조건")}</div></section>`;
+  return `<h1>데이터와 지도 기준</h1><p class="section-intro">접근·가공 조건과 제공 상태를 확인해 실제 연동 자료와 원문 검토 자료를 구분했어요</p><div id="data-sources" class="sources-grid"><article class="source-card"><h2>기업마당</h2><span class="source-state">지역 지원사업 · ${state.catalog.regionalPolicies?.length||0}건</span><p>지역과 소관 지자체가 일치하는 지원사업을 선별했어요<br>목록의 날짜는 기업마당 등록일이며 신청기간과 대상은 각 공고에서 확인해 주세요</p>${outLink("https://www.bizinfo.go.kr/sii/siia/selectSIIA200View.do","지원사업 공고")}</article><article class="source-card"><h2>국민참여입법센터</h2><span class="source-state">지방 입법예고</span><p>새로 확인을 누르면 공식 목록에서 최대 6건을 다시 조회해요<br>입법예고는 확정되거나 시행된 조례와 달라요</p>${outLink("https://opinion.lawmaking.go.kr/gcom/sgLmPp/list","입법예고 원문")}</article>${state.catalog.sources.map((s) => `<article class="source-card"><h2>${esc(s.name)}</h2><span class="source-state">${esc(s.status)}</span><p>${prose(s.access)}</p><div class="button-row">${outLink(s.docs, "공식 안내")}${outLink(s.url, "자료 보기")}</div></article>`).join("")}</div><section class="method-section"><div class="result-heading"><div><h2>방금 공개된 보도자료</h2><p class="small">행정안전부의 공개 RSS 제목과 원문 링크를 검토한 정책 12건과 별도로 표시해요</p></div><button class="button compact" data-action="refresh-feed">${icon("refresh-cw")}목록 확인</button></div><div id="feed-result">${feedHTML()}</div></section><section id="data-method" class="method-section"><h2>정책을 가공한 기준</h2><ol><li>공식 원문의 공공누리 제1유형을 확인한 12건을 선별했습니다<br>공식 청원이나 주민이 작성한 의견으로 바꾸어 표시하지 않습니다</li><li>핵심 내용·대상·지역·추진 상태를 따로 정리했습니다<br>원문의 사실과 편집자의 판단을 구분하며, 요약은 원문을 대신하는 신청 안내가 아닙니다</li><li>예산·동의 수·심각도·성과 점수는 만들지 않았습니다<br>금액은 원문에서 확인한 경우에만 표시합니다</li><li>사업이 계획인지, 완료 발표인지, 조건부 대책인지 구분했습니다<br>과거 발표의 모집상태를 현재 진행 중으로 간주하지 않습니다</li><li>시민 의견은 실제 접수한 내용만 별도 DB에 저장합니다<br>이전 합성 예시 의견은 공개 목록과 API에서 제외했습니다</li></ol><p class="small">목록 검토일: ${esc(state.catalog.reviewedAt)} / ${prose(state.catalog.scopeNote)}</p><a href="/app/api/policies">가공된 정책 JSON 보기</a></section><section id="map-method" class="method-section"><h2>지도 표시 기준</h2><ul><li>원문이 명시한 지역·역·시설명만 위치 검색에 사용했습니다<br>장소명이 모호하거나 검색 대상이 다르면 정확한 시설 위치로 채택하지 않았습니다</li><li>파랑은 행정구역 대표 위치, 초록은 시설·역 주변, 주황은 행사 지역입니다<br>정확한 사업 경계나 수혜 범위를 뜻하지 않습니다</li><li>전국·광역 정책은 청사 주소 한 점으로 표시하지 않습니다<br>행사장은 정책 전체의 적용 범위와 구분합니다</li><li id="map-source">배경 지도·좌표는 © OpenStreetMap contributors, ODbL입니다<br>장소 좌표는 Nominatim을 제한된 횟수로 조회·캐시했고, 실시간 주소 검색은 제공하지 않습니다</li></ul><div class="button-row">${outLink("https://www.openstreetmap.org/copyright", "지도 저작권")}${outLink("https://operations.osmfoundation.org/policies/nominatim/", "좌표 조회 이용 조건")}</div></section>`;
 }
 function feedHTML() {
   if (state.feedLoading)
@@ -451,39 +463,53 @@ async function loadFeed() {
   if ($("#feed-result")) $("#feed-result").innerHTML = feedHTML();
 }
 function noticeCard(p, showMap = false) {
-  return `<article class="local-notice"><p class="small">${esc(p.region)} · 공고일 ${date(p.publishedAt)}</p><h3>${outLink(p.sourceUrl, esc(p.title))}</h3><div class="button-row"><span class="small">${esc(p.sourceName)} · ${esc(p.reference)}</span>${showMap && p.mapArea ? `<button class="text-button small" data-map="${esc(noticeMapId(p.mapArea))}">지도에서 보기</button>` : ""}<button class="text-button small" data-write="${esc(p.id)}">이 정책에 의견 남기기</button></div></article>`;
+  return `<article class="local-notice"><p class="small">${esc(p.mapArea?.label||p.region)} · 공고일 ${date(p.publishedAt)}</p><h3>${outLink(p.sourceUrl, esc(p.title))}</h3><div class="button-row"><span class="small">${esc(p.sourceName)} · ${esc(p.reference)}</span>${showMap && p.mapArea ? `<button class="text-button small" data-map="${esc(noticeMapId(p.mapArea))}">지도에서 보기</button>` : ""}<button class="text-button small" data-write="${esc(p.id)}">이 정책에 의견 남기기</button><button class="text-button small" data-save="${esc(p.id)}" aria-pressed="${state.saved.has(p.id)}">${state.saved.has(p.id)?"비교에서 빼기":"비교에 담기"}</button></div></article>`;
 }
 
+function directoryControls(){
+  const regions=[...new Set([...policies(),...allNotices()].map(rowProvince))].filter(Boolean).sort((a,b)=>a.localeCompare(b,"ko"));
+  return `<div class="directory-controls">
+    <select id="directory-province" aria-label="목록 지역"><option value="">모든 지역</option>${regions.map(r=>`<option ${r===directoryProvince?"selected":""} value="${esc(r)}">${esc(r)}</option>`).join("")}</select>
+    <select id="directory-sort" aria-label="목록 정렬"><option value="newest">최신순</option><option value="oldest" ${directorySort==="oldest"?"selected":""}>오래된순</option></select>
+    <button class="chip-btn" type="button" data-action="reset-directory">초기화</button></div>`;
+}
 function localNoticeList() {
-  const q = state.localSearch.trim().toLowerCase();
-  const top=new Set(!q&&searchType==="all"?featured().map(p=>p.id):[]);
-  const notices = searchType==="policy"?[]:allNotices().filter(p=>!top.has(p.id)&&[p.region,p.mapArea?.label,p.title,p.reference].join(" ").toLowerCase().includes(q)).sort((a,b)=>localNoticeRank(a)-localNoticeRank(b)||newestFirst(a,b));
-  const reviewed = searchType==="notice"?[]:policies().filter(p=>!top.has(p.id)&&policyMatches(p,q));
-  const compact=!q&&searchType==="all";
-  const directory=compact?[...reviewed,...notices].sort(newestFirst):notices;
+  const q=state.localSearch.trim();
+  const directory=nationalDirectory({
+    policies:policies(),notices:allNotices(),featured:featured(),latest:currentNotices(),
+    query:q,type:searchType,province:directoryProvince,sort:directorySort
+  });
   const terms = relatedSearchTerms(q);
+  const filtered=q||directoryProvince||searchType!=="all";
   return `${terms.length?`<div class="related-search">함께 찾기 ${terms.map(t=>`<button class="chip-btn" data-search-term="${esc(t)}">${esc(t)}</button>`).join(" ")}</div>`:""}
-    <div class="section-header"><div class="section-title-wrap"><h3 class="section-title">${q?"검색 결과":searchType==="policy"?"검토한 정책 목록":"전국 입법예고 목록 · 정책 포함"}</h3>
-    <span class="section-sub" role="status">${reviewed.length+notices.length}건</span></div></div>
-    ${reviewed.length&&!compact?`<div class="policy-grid">${reviewed.map(card).join("")}</div>`:""}
-    ${!notices.length&&!reviewed.length?"일치하는 정책이나 입법예고가 없어요":""}
+    <div class="directory-summary" role="status">${filtered?"검색 결과":"상단에 표시된 항목 제외"} <strong>${directory.length.toLocaleString("ko-KR")}건</strong></div>
+    ${!directory.length?'<div class="blank">일치하는 항목이 없어요 <button class="chip-btn" data-action="reset-directory">전체 목록 보기</button></div>':""}
     ${directory.length?`<div class="national-list">${directory.slice(0,state.localLimit).map(p=>`
-      <div class="national-row ${p.id.startsWith("local-")?"local-notice":"reviewed-policy"}"><span class="nat-region">${esc(p.region)}</span>
+      <div class="national-row ${isNotice(p)?"local-notice":"reviewed-policy"}"><span class="nat-region">${esc(p.mapArea?.label||p.region)}</span>
       <button class="nat-title" data-detail="${esc(p.id)}">${esc(p.title)}</button>
-      <span class="nat-date">${esc(p.publishedAt.slice(0,10))}</span><span class="nat-status"><span class="status-pill status-open">${p.id.startsWith("local-")?"입법예고":"검토 정책"}</span></span>
-      <span class="nat-action"><button class="action-btn" data-detail="${esc(p.id)}">상세</button></span></div>`).join("")}</div>`:""}
-    ${directory.length>state.localLimit?'<button class="chip-btn more" data-action="more-local-notices">더보기</button>':""}`;
+      <span class="nat-date">${esc(p.publishedAt.slice(0,10))}</span><span class="nat-status"><span class="status-pill ${isNotice(p)?"status-open":"cat-urban"}">${typeLabel(p)}</span></span>
+      <span class="nat-action"><button class="action-btn" data-detail="${esc(p.id)}" aria-label="${esc(p.title)} 상세">상세</button></span></div>`).join("")}</div>`:""}
+    ${directory.length>state.localLimit?`<button class="chip-btn more" data-action="more-local-notices">더 보기 · ${state.localLimit} / ${directory.length}</button>`:""}`;
 }
-
-function localNoticeRank(notice) {
-  const home = neighborhood.current;
-  if (!home) return 0;
-  if(notice.mapArea?.province===home.province && notice.mapArea.district &&
-    home.district.replace(/\s+/g,"").startsWith(notice.mapArea.district.replace(/\s+/g,""))) return 0;
-  const region = String(notice.region || "").replace(/\s+/g, "");
-  if (region.includes(home.province.replace(/\s+/g, "")) && region.includes(home.district.replace(/\s+/g, ""))) return 0;
-  if (region.includes(home.province.replace(/\s+/g, ""))) return 1;
-  return 2;
+function updateDirectory(type,province,query="",order="newest"){
+  searchType=type;
+  state.localSearch=query;
+  state.localLimit=12;
+  directoryProvince=province;
+  directorySort=order;
+  $("#directory-province").value=province;
+  $("#directory-sort").value=order;
+  $("#local-notice-search").value=query;
+  document.querySelectorAll("[data-tab]").forEach(tab=>{
+    tab.classList.toggle("is-active",tab.dataset.tab===type);
+    tab.setAttribute("aria-selected",tab.dataset.tab===type);
+  });
+  drawLocalList();
+}
+function jumpTo(id){
+  const element=document.getElementById(id);
+  element?.focus({preventScroll:true});
+  element?.scrollIntoView({block:"start"});
 }
 
 function drawLocalList() {
@@ -491,18 +517,23 @@ function drawLocalList() {
   if (list) list.innerHTML = localNoticeList();
 }
 
-function latestLabel() {
-  const data=state.latestNotices;
-  if(!data) return "최신 입법예고 확인 중";
-  return (data.status==="live" ? (data.scope==="local"?esc(neighborhood.current?.district):"지자체")+" 최신 입법예고" : "원본 연결 지연 · 마지막 확인 자료")+" "+data.items.length+"건";
+function latestLabel(){
+  const home=neighborhood.current, data=state.latestNotices;
+  const scope=home?home.district:"전국 지자체";
+  if(!data)return esc(scope)+" · 최신 목록 확인 중";
+  const rows=currentNotices();
+  const source=data.status==="live"&&data.items.length?"최신 입법예고":data.status==="stale"?"연결 지연 · 저장 자료":"저장 자료";
+  const checked=data.fetchedAt?new Intl.DateTimeFormat("ko-KR",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23",timeZone:"Asia/Seoul"}).format(new Date(data.fetchedAt)).replace(/(\d+)\. (\d+)\. /,"$1월 $2일 "):"";
+  return esc(scope)+" "+source+" "+rows.length+"건"+(checked && data.items.length?" · "+checked+" 확인":"");
 }
 function latestNoticeList() {
-  const data=state.latestNotices;
-  if(!data) return "";
-  return `<div class="policy-grid">${data.items.map(card).join("")||"이 지역의 최신 입법예고가 없어요"}</div>`;
+  const rows=currentNotices();
+  if(!rows.length) return `<p class="blank" role="status">${!state.latestNotices?"입법예고 확인 중":"이 지역에서 확인된 입법예고가 없어요"}</p>`;
+  return `<div class="policy-grid">${rows.map(card).join("")}</div>`;
 }
 async function loadLatestNotices(refreshSource = false) {
   const requestId = ++state.latestRequestId;
+  const scope=neighborhood.current;
   state.latestLoading = true;
   const refresh = $('[data-action="refresh-local-notices"]');
   if (refresh) {
@@ -512,23 +543,28 @@ async function loadLatestNotices(refreshSource = false) {
   }
   try {
     const params = new URLSearchParams();
-    if (neighborhood.current) {
-      params.set("province", neighborhood.current.province);
-      params.set("district", neighborhood.current.district);
+    if (scope) {
+      params.set("province",scope.province);
+      params.set("district",scope.district);
     }
     if (refreshSource) params.set("refresh", "1");
     const result = await requestJSON("/app/api/local-notices" + (params.size ? "?" + params : ""));
-    if (requestId === state.latestRequestId) state.latestNotices = result;
+    if (requestId === state.latestRequestId) {
+      const prev=state.latestNotices;
+      state.latestNotices=result.status==="stale" && prev?.items.length && Date.parse(prev.fetchedAt)>Date.parse(result.fetchedAt)
+        ? {...prev,status:"stale"} : result;
+    }
   } catch {
     if (requestId === state.latestRequestId)
       state.latestNotices = {
         ...state.latestNotices,
         status: "stale",
-        items: state.latestNotices?.items ?? (state.catalog?.localNotices || []).filter(p=>localNoticeRank(p)===0).slice(0, 6),
+        items: state.latestNotices?.items ?? [],
       };
   } finally {
     if (requestId !== state.latestRequestId) return;
     state.latestLoading = false;
+    if(state.view==="map" && neighborhood.current && localOnly && !state.selected) render();
     const list = $("#latest-notice-list");
     if (list) list.innerHTML = latestNoticeList();
     const currentRefresh = $('[data-action="refresh-local-notices"]');
@@ -537,11 +573,6 @@ async function loadLatestNotices(refreshSource = false) {
       currentRefresh.classList.remove("is-spinning");
       currentRefresh.querySelector("span").textContent="새로 확인";
       $("#latest-label").textContent=latestLabel();
-      if(neighborhood.current && localOnly) {
-        const rows=featured();
-        $("#reviewedGrid").innerHTML=rows.map(card).join("");
-        $("#reviewed-heading").textContent=rows.some(p=>p.id.startsWith("local-"))?"검토한 정책 · 지역 입법예고":"검토한 정책";
-      }
       drawLocalList();
     }
     if (state.view === "write" && !$("#policy-choices")?.hidden) updatePolicyOptions($("#feedback-form"));
@@ -577,7 +608,7 @@ function feedbackItem(row) {
   const policy = row.policy_source_url
     ? outLink(row.policy_source_url, esc(row.policy_title))
     : esc(row.policy_title);
-  return `<article class="feedback-item">${location}<small>정책 발표·공고일 ${date(row.policy_published_at)}</small><h2>${esc(row.title)}</h2><p>${esc(row.content)}</p><div class="button-row"><span class="small">관련 정책 · ${policy}</span>${row.can_delete
+  return `<article class="feedback-item">${location}<small>${row.policy_id?.startsWith("biz-")?"기업마당 등록일":"정책 발표·공고일"} ${date(row.policy_published_at)}</small><h2>${esc(row.title)}</h2><p>${esc(row.content)}</p><div class="button-row"><span class="small">관련 정책 · ${policy}</span>${row.can_delete
     ? `<button class="text-button small delete-feedback" data-action="delete-feedback" data-id="${esc(row.id)}">내 의견 삭제</button>`
     : ""}</div>${threadView(row)}</article>`;
 }
@@ -625,7 +656,7 @@ async function deleteFeedback(button) {
 }
 
 function opinionPolicies() {
-  const list = [...allNotices(), ...policies()];
+  const list = [...featured(), ...currentNotices(), ...policies(),...allNotices()];
   if (state.extraPolicy) list.unshift(state.extraPolicy);
   return [...new Map(list.map((p) => [p.id, p])).values()];
 }
@@ -811,13 +842,13 @@ document.addEventListener("click",e=>{
 function updatePolicyDate(form) {
   const selected = opinionPolicies().find((p) => p.id === form.elements.policyId.value);
   form.querySelector("#feedback-policy-date").textContent = selected
-    ? "정책 발표·공고일 " + date(selected.publishedAt)
+    ? (selected.kind==="support"?"기업마당 등록일 ":"정책 발표·공고일 ") + date(selected.publishedAt)
     : "선택한 정책의 발표·공고일을 함께 표시해요";
 }
 
 function write() {
   if (state.receipt) {
-    return `<section class="receipt">${state.receipt.neighborhood ? `<span class="feedback-place">${icon("map-pin")}${esc(state.receipt.neighborhood)}</span>` : ""}<h1>의견을 저장했어요</h1><p>${esc(state.receipt.policyTitle)}</p><p class="small">정책 발표·공고일 ${date(state.receipt.publishedAt)}</p><code>접수 번호: ${esc(state.receipt.id)}</code><div class="button-row"><button class="button primary" data-view="opinions">접수 의견 보기</button><button class="button" data-action="write-again">다른 의견 남기기</button></div></section>`;
+    return `<section class="receipt">${state.receipt.neighborhood ? `<span class="feedback-place">${icon("map-pin")}${esc(state.receipt.neighborhood)}</span>` : ""}<h1>의견을 저장했어요</h1><p>${esc(state.receipt.policyTitle)}</p><p class="small">${state.receipt.support?"기업마당 등록일":"정책 발표·공고일"} ${date(state.receipt.publishedAt)}</p><code>접수 번호: ${esc(state.receipt.id)}</code><div class="button-row"><button class="button primary" data-view="opinions">접수 의견 보기</button><button class="button" data-action="write-again">다른 의견 남기기</button></div></section>`;
   }
   const selected = opinionPolicies().find((p) => p.id === state.selected);
   return `<h1>시민 의견 남기기</h1><p class="section-intro">관련 정책과 공개할 지역을 골라 주세요</p>
@@ -884,8 +915,8 @@ async function loadSelectedNotice() {
 function activateView() {
   if (!state.catalog) return;
   if (state.view === "opinions") loadFeedback();
-  if (state.view === "discover" || state.view === "write") {
-    if (!state.latestNotices) loadLatestNotices();
+  if (state.view === "discover" || state.view === "write" || (state.view==="map"&&neighborhood.current)) {
+    if (!state.latestNotices&&!state.latestLoading) loadLatestNotices();
     if (state.view === "write") loadSelectedNotice();
   }
 }
@@ -896,12 +927,26 @@ function details(id) {
     if(!notice) return;
     $("#dialog-title").textContent="지자체 입법예고";
     $("#dialog-content").innerHTML=noticeCard(notice,true);
-    $("#policy-dialog").showModal();
+    if(!$("#policy-dialog").open) $("#policy-dialog").showModal();
     return;
   }
   const p = policies().find((p) => p.id === id);
   if (!p) return;
   $("#dialog-title").textContent = p.title;
+  if(p.kind==="support"){
+    $("#dialog-content").innerHTML=`<article class="policy-detail">${badge(p)}
+      <dl class="detail-facts"><dt>소관 지자체</dt><dd>${esc(p.region)}</dd>
+      <dt>사업수행기관</dt><dd>${esc(p.agency)}</dd>
+      <dt>기업마당 등록일</dt><dd>${date(p.publishedAt)}</dd>
+      <dt>신청기간</dt><dd>${esc(p.period)}</dd>
+      <dt>출처</dt><dd>${outLink(p.sourceUrl,"기업마당 공고 원문 열기")}</dd></dl>
+      <p>신청 자격, 예산 소진 여부와 변경 사항은 공고 원문에서 확인해 주세요</p>
+      <div class="button-row"><button class="button primary" data-write="${p.id}">의견 남기기</button>
+      <button class="button" data-save="${p.id}">${state.saved.has(p.id)?"비교에서 빼기":"비교에 담기"}</button>
+      ${p.mapArea?`<button class="button" data-map="${esc(noticeMapId(p.mapArea))}">지도에서 보기</button>`:""}</div></article>`;
+    if(!$("#policy-dialog").open) $("#policy-dialog").showModal();
+    return;
+  }
   $("#dialog-content").innerHTML =
     `<article class="policy-detail">${badge(p)}<p class="lead">${prose(p.summary)}</p><dl class="detail-facts"><dt>정책·사업 대상</dt><dd>${esc(p.audience)}</dd><dt>적용 지역</dt><dd>${esc(p.region)}</dd><dt>발표 당시 상태</dt><dd>${esc(p.status)}</dd><dt>발표일</dt><dd>${date(p.publishedAt)}</dd><dt>원문 확인일</dt><dd>${esc(p.reviewedAt)}</dd><dt>원문 제목</dt><dd>${esc(p.sourceTitle)}</dd><dt>출처</dt><dd>${outLink(p.sourceUrl, esc(p.sourceName))}</dd><dt>이용 조건</dt><dd>${outLink(p.licenseUrl, "공공누리 제1유형 / 출처표시")}</dd><dt>원문 확인 사업비</dt><dd>${p.budget ? `${esc(p.budget.label)} — ${prose(p.budget.note)}` : "이번 원문 검토에서 확인하지 않았습니다"}</dd></dl><section class="detail-section"><h3>확인할 점</h3><p>${prose(p.statusNote)}</p></section><section class="detail-section"><h3>왜 이 위치에 표시했나요?</h3><p>${prose(p.locationEvidence)}</p>${p.locations.length ? p.locations.map((l) => `<div class="location-row"><strong>${esc(l.label)}</strong><small>${prose(l.note)}</small><small>좌표 ${l.latitude.toFixed(5)}, ${l.longitude.toFixed(5)} / OSM 지명 조회 결과</small><div class="button-row">${outLink(l.geoSourceUrl, "좌표 출처")}</div></div>`).join("") : "<p>정책의 대상이 전국 또는 광역 범위여서 임의의 지점 핀을 생성하지 않았습니다</p>"}</section><div class="button-row"><button class="button primary" data-write="${p.id}">이 정책에 의견 남기기</button><button class="button" data-save="${p.id}" aria-pressed="${state.saved.has(p.id)}">${state.saved.has(p.id) ? "✓ 비교에 담음" : "비교에 담기"}</button></div><p class="small">직접 작성한 요약이며 공식 발표를 대체하지 않습니다 후속 고시·모집조건·운행 여부는 출처에서 확인해 주세요</p></article>`;
   if (!$("#policy-dialog").open) $("#policy-dialog").showModal();
@@ -984,6 +1029,7 @@ async function load() {
     state.catalog = await requestJSON("/app/api/policies");
     if (state.catalog.mode !== "reviewed-publications")
       throw Error("정책 자료 형식이 올바르지 않습니다");
+    state.catalog.policies.push(...(state.catalog.regionalPolicies||[]));
     const known = new Set([...policies(), ...allNotices()].map(p=>p.id));
     await Promise.all([...state.saved].slice(0,4).filter(id=>/^local-\d+$/.test(id)&&!known.has(id)).map(async id=>{
       try {
@@ -1014,7 +1060,7 @@ function csv() {
       "대상",
       "발표 당시 상태",
       "확인할 점",
-      "발표일",
+      "발표·등록일",
       "검토일",
       "출처",
       "원문 URL",
@@ -1052,7 +1098,7 @@ document.addEventListener("click", (e) => {
   if (b.dataset.searchTerm) {
     if(state.view==="discover"){
       $("#local-notice-search").value=state.localSearch=b.dataset.searchTerm;
-      state.localLimit=6;
+      state.localLimit=12;
       return drawLocalList();
     }
     state.search = b.dataset.searchTerm;
@@ -1091,7 +1137,15 @@ document.addEventListener("click", (e) => {
   }
   if (b.dataset.write) return startWriting(b.dataset.write);
   const action = b.dataset.action;
-  if(action==="area"){areaFilter=b.dataset.area;return render();}
+  if(action==="jump") return jumpTo(b.dataset.target);
+  if(action==="region-list"){
+    updateDirectory("policy",neighborhood.current?.province||"");
+    return jumpTo("search-heading");
+  }
+  if(action==="reset-directory"){
+    updateDirectory("all","");
+    return $("#local-notice-search").focus({preventScroll:true});
+  }
 
   if(action==="theme"){
     document.documentElement.classList.toggle("contrast");
@@ -1100,7 +1154,7 @@ document.addEventListener("click", (e) => {
   }
   if(action==="tab"){
     searchType=b.dataset.tab;
-    state.localLimit=6;
+    state.localLimit=12;
     document.querySelectorAll("[data-tab]").forEach(tab=>{
       tab.classList.toggle("is-active",tab===b);
       tab.setAttribute("aria-selected",tab===b);
@@ -1111,13 +1165,20 @@ document.addEventListener("click", (e) => {
   if (action === "delete-feedback") return deleteFeedback(b);
   if (action === "refresh-local-notices") return loadLatestNotices(true);
   if (action === "map-overview") {
+    localOnly=false;
+    state.search="";
+    state.category="all";
+    state.region="all";
     state.selected = null;
     sync();
     return render();
   }
   if (action === "more-local-notices") {
-    state.localLimit += 12;
-    return drawLocalList();
+    const previous=state.localLimit;
+    state.localLimit+=24;
+    drawLocalList();
+    document.querySelectorAll(".national-list .nat-title")[previous]?.focus({preventScroll:true});
+    return;
   }
   if (action === "close-dialog") $("#policy-dialog").close();
   if (action === "reload") load();
@@ -1139,7 +1200,7 @@ let searchTimer;
 document.addEventListener("input", (e) => {
   if (e.target.id === "local-notice-search") {
     state.localSearch = e.target.value;
-    state.localLimit = 6;
+    state.localLimit = 12;
     drawLocalList();
   }
   if (e.target.id === "feedback-policy") {
@@ -1158,6 +1219,10 @@ document.addEventListener("input", (e) => {
   }
 });
 document.addEventListener("change", (e) => {
+  if(e.target.id==="directory-province"||e.target.id==="directory-sort"){
+    updateDirectory(searchType,$("#directory-province").value,state.localSearch,$("#directory-sort").value);
+    return;
+  }
   if (e.target.id === "category-filter") {
     state.category = e.target.value;
     sync();
@@ -1205,7 +1270,7 @@ document.addEventListener("submit", async (e) => {
         requestId: state.requestId,
       }),
     });
-    state.receipt = result;
+    state.receipt = {...result,support:data.get("policyId").startsWith("biz-")};
     state.requestId = crypto.randomUUID();
     state.feedback = null;
     if (state.view === "write") render();
@@ -1227,5 +1292,5 @@ window.addEventListener("popstate", () => {
 });
 load().then(() => neighborhood.start());
 setInterval(() => {
-  if (!document.hidden && state.view === "discover") loadLatestNotices();
+  if (!document.hidden && state.view === "discover" && !state.latestLoading) loadLatestNotices();
 }, 120000);

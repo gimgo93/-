@@ -45,6 +45,14 @@ const scope = {
 };
 export function coverageFor(policy, neighborhood) {
   if (!neighborhood) return "";
+  if(policy.kind==="support"){
+    if(policy.province!==neighborhood.province) return "";
+    if(!policy.district) return "같은 시·도 소관 · 신청 자격은 원문 확인";
+    const district=neighborhood.district?.replace(/\s/g,"")||"";
+    if(district===policy.district || district.replace(/^(.+?시).+구$/,"$1")===policy.district)
+      return "같은 시·군·구 관련 · 신청 자격은 원문 확인";
+    return "";
+  }
   const s = scope[policy.reviewKey];
   if (!s) return "";
   if (s.national) return "전국 의제·참여기관";
@@ -108,6 +116,8 @@ export function readSavedNeighborhood() {
     return n &&
       typeof n.code === "string" &&
       typeof n.label === "string" &&
+      typeof n.district === "string" && typeof n.province === "string" &&
+      Array.isArray(n.bbox) && n.bbox.length===4 && n.bbox.every(Number.isFinite) &&
       Array.isArray(n.center) &&
       n.center.every(Number.isFinite)
       ? n
