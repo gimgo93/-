@@ -190,22 +190,33 @@ function filters() {
 const tones = { 경영:"urban", 금융:"economy", 기술:"culture", 창업:"env", 내수:"economy", 수출:"culture", 인력:"welfare", 환경:"env", 의료:"health", 교통:"culture", 복지:"welfare", "산업·일자리":"economy", 교육:"urban" };
 let directoryProvince="",directorySort="newest",searchType="all";
 const savedNotices = new Map();
-const allNotices = () => [...new Map([...(state.catalog.localNotices || []), ...(state.latestNotices?.items || []), ...savedNotices.values()].map(p=>[p.id,p])).values()];
+const allNotices = () => [...new Map([...(state.catalog.localNotices || []), ...savedNotices.values(), ...(state.latestNotices?.items || [])].map(p=>[p.id,p])).values()];
 function comparisonRows() {
   return [...policies(), ...allNotices().filter(p=>state.saved.has(p.id)).map(p=>({
-    ...p, category:"입법예고", status:"입법예고", summary:p.reference,
-    audience:"원문에서 확인", statusNote:"의견 제출 기간과 시행일은 원문에서 확인", reviewedAt:"—", locations:[]
+    ...p, category:"입법예고", status:noticeStatus(p), summary:p.summary||[p.action,p.department,p.reference].filter(Boolean).join(" · "),
+    audience:"원문에서 확인", statusNote:p.period?"예고기간 "+p.period:"의견 제출 기간과 시행일은 원문에서 확인", reviewedAt:"—", locations:[]
   }))].filter(p=>state.saved.has(p.id));
+}
+function noticeStatus(p){
+  if(!p.period)return "입법예고";
+  const today=new Date(Date.now()+9*3600000).toISOString().slice(0,10);
+  const [start,end]=p.period.split(" ~ ");
+  return today>end?"예고 종료":today<start?"예고 예정":"예고 기간 중";
+}
+function cardFacts(p){
+  const lines=isNotice(p)?[["담당",p.department],["예고기간",p.period]]:
+    p.kind==="support"?[["대상",p.overview?p.audience:null],["지원",p.overview?p.summary:null],["신청기간",p.period]]:[];
+  return lines.filter(([,v])=>v).map(([k,v])=>`<p class="source-fact"><b>${k}</b><span>${prose(v)}</span></p>`).join("");
 }
 function card(p) {
   const notice = p.id.startsWith("local-"), saved = state.saved.has(p.id);
   const pin = p.mapArea ? noticeMapId(p.mapArea) : !notice && p.locations.length && p.id;
   return `<article class="policy-card${notice?" local-notice":""}">
     <div class="card-top"><div class="card-meta-top"><span class="card-region">${esc(p.mapArea?.label||p.region)}</span>
-      <span class="card-date">${p.kind==="support"?"등록 ":""}${esc(p.publishedAt.slice(0,10))}</span></div>
+      <span class="card-date">${p.kind==="support"?"등록 ":notice?"공고 ":""}${esc(p.publishedAt.slice(0,10))}</span></div>
       <h3 class="card-title"><button data-detail="${esc(p.id)}">${esc(p.title)}</button></h3>
-      ${p.kind==="support"?`<p class="apply-period">신청기간 · ${esc(p.period)}</p>`:""}
-      <div class="card-pills"><span class="status-pill status-open">${esc(notice?"입법예고":p.status)}</span>
+      ${cardFacts(p)}
+      <div class="card-pills"><span class="status-pill ${notice&&noticeStatus(p)==="예고 종료"?"period-ended":"status-open"}">${esc(notice?noticeStatus(p):p.status)}</span>${notice&&p.action?`<span class="cat-pill cat-urban">${esc(p.action)}</span>`:""}
       ${notice?"":`<span class="cat-pill cat-${tones[p.category]||"other"}">${esc(p.category)}</span>`}</div>
     </div><div class="card-actions">
       <button class="action-btn" data-detail="${esc(p.id)}">상세</button>
@@ -433,6 +444,7 @@ function compare() {
           ["누구를 위한 정책", (p) => esc(p.audience)],
           ["적용 지역", (p) => esc(p.region)],
           ["핵심 내용", (p) => prose(p.summary)],
+          ["신청·예고 기간", (p) => esc(p.period||"—")],
           ["발표 당시 상태", (p) => esc(p.status)],
           ["확인할 점", (p) => prose(p.statusNote)],
           [
@@ -492,7 +504,7 @@ async function loadFeed() {
   if ($("#feed-result")) $("#feed-result").innerHTML = feedHTML();
 }
 function noticeCard(p, showMap = false) {
-  return `<article class="local-notice"><p class="small">${esc(p.mapArea?.label||p.region)} · 공고일 ${date(p.publishedAt)}</p><h3>${outLink(p.sourceUrl, esc(p.title))}</h3><div class="button-row"><span class="small">${esc(p.sourceName)} · ${esc(p.reference)}</span>${showMap && p.mapArea ? `<button class="text-button small" data-map="${esc(noticeMapId(p.mapArea))}">지도에서 보기</button>` : ""}<button class="text-button small" data-write="${esc(p.id)}">이 정책에 의견 남기기</button><button class="text-button small" data-save="${esc(p.id)}" aria-pressed="${state.saved.has(p.id)}">${state.saved.has(p.id)?"비교에서 빼기":"비교에 담기"}</button></div></article>`;
+  return `<article class="local-notice"><p class="small">${esc(p.mapArea?.label||p.region)} · 공고일 ${date(p.publishedAt)}</p><h3>${outLink(p.sourceUrl, esc(p.title))}</h3>${p.summary?`<p>${prose(p.summary)}</p>`:""}<dl class="detail-facts"><dt>진행 상태</dt><dd>${noticeStatus(p)}</dd>${p.action?`<dt>유형</dt><dd>${esc(p.action)}</dd>`:""}${p.department?`<dt>담당 부서</dt><dd>${esc(p.department)}</dd>`:""}<dt>예고기간</dt><dd>${esc(p.period||"원문에서 확인")}</dd><dt>출처</dt><dd>${outLink(p.sourceUrl,"공고 원문 및 첨부파일")}</dd></dl><div class="button-row"><span class="small">${esc(p.sourceName)} · ${esc(p.reference)}</span>${showMap && p.mapArea ? `<button class="text-button small" data-map="${esc(noticeMapId(p.mapArea))}">지도에서 보기</button>` : ""}<button class="text-button small" data-write="${esc(p.id)}">이 정책에 의견 남기기</button><button class="text-button small" data-save="${esc(p.id)}" aria-pressed="${state.saved.has(p.id)}">${state.saved.has(p.id)?"비교에서 빼기":"비교에 담기"}</button></div></article>`;
 }
 
 function directoryControls(){
@@ -551,9 +563,10 @@ function latestLabel(){
   const scope=home?home.district:"전국 지자체";
   if(!data)return esc(scope)+" · 최신 목록 확인 중";
   const rows=currentNotices();
+  const last=rows[0]?.publishedAt;
   const source=data.status==="live"&&data.items.length?"최신 입법예고":data.status==="stale"?"연결 지연 · 저장 자료":"저장 자료";
   const checked=data.fetchedAt?new Intl.DateTimeFormat("ko-KR",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23",timeZone:"Asia/Seoul"}).format(new Date(data.fetchedAt)).replace(/(\d+)\. (\d+)\. /,"$1월 $2일 "):"";
-  return esc(scope)+" "+source+" "+rows.length+"건"+(checked && data.items.length?" · "+checked+" 확인":"");
+  return esc(scope)+" "+source+" "+rows.length+"건"+(last?" · 최근 공고 "+esc(last):"")+(checked && data.items.length?" · "+checked+" 확인":"");
 }
 function latestNoticeList() {
   const rows=currentNotices();
@@ -577,6 +590,7 @@ async function loadLatestNotices(refreshSource = false) {
   }
   if(refreshSource)params.set("refresh","1");
   const suffix=params.size?"?"+params:"";
+  const oldNotices=currentNotices().map(p=>p.id);
   const oldIds=featured().map(p=>p.id);
   const active=()=>requestId===state.latestRequestId;
   const updateSupport=async()=>{
@@ -621,9 +635,10 @@ async function loadLatestNotices(refreshSource = false) {
   }
   if(refreshSource&&state.view==="discover"){
     const changed=featured().filter(p=>!oldIds.includes(p.id)).length;
+    const noticesChanged=currentNotices().filter(p=>!oldNotices.includes(p.id)).length;
     toast(state.support?.status!=="live"||state.latestNotices?.status!=="live"?
       "일부 원문 연결이 지연돼 저장 자료를 함께 표시해요":
-      changed?"지역 정책 "+changed+"건이 새로 표시됐어요":"조회 완료 · 상단 정책 목록은 그대로예요");
+      changed||noticesChanged?[changed&&"정책 "+changed+"건",noticesChanged&&"입법예고 "+noticesChanged+"건"].filter(Boolean).join(" · ")+"이 새로 표시됐어요":"새로 올라온 정책과 입법예고가 없어요");
   }
   if(state.view==="map"&&neighborhood.current&&localOnly&&!state.selected)render();
   if(state.view==="write"&&!$("#policy-choices")?.hidden) updatePolicyOptions($("#feedback-form"));
@@ -985,7 +1000,7 @@ function details(id) {
   $("#dialog-title").textContent = p.title;
   if(p.kind==="support"){
     $("#dialog-content").innerHTML=`<article class="policy-detail">${badge(p)}
-      <dl class="detail-facts"><dt>소관 지자체</dt><dd>${esc(p.region)}</dd>
+      ${p.overview?`<p class="lead">${prose(p.overview)}</p>`:""}<dl class="detail-facts">${p.overview?`<dt>지원 대상</dt><dd>${prose(p.audience)}</dd><dt>지원 내용</dt><dd>${prose(p.summary)}</dd>`:""}${p.method?`<dt>신청 방법</dt><dd>${prose(p.method)}</dd>`:""}<dt>소관 지자체</dt><dd>${esc(p.region)}</dd>
       <dt>사업수행기관</dt><dd>${esc(p.agency)}</dd>
       <dt>기업마당 등록일</dt><dd>${date(p.publishedAt)}</dd>
       <dt>신청기간</dt><dd>${esc(p.period)}</dd>

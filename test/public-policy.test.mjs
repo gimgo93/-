@@ -43,8 +43,9 @@ test("area notice refresh is local, cached briefly, and force refresh bypasses s
   };
   const previousFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {
+    if(String(url).endsWith("/42"))return new Response('<input name="sgLmPpSeq" value="42"><span class="label_tit">부서</span><span>총무과</span>');
     fetches++;
-    assert.match(String(url), /lsNm=%EA%B9%80%EC%B2%9C%EC%8B%9C/);
+    assert.match(String(url), /lblReqrOrgCd=5060000/);
     return new Response('<table><tr>' +
       '<td data-th="입법예고명"><a href="/gcom/sgLmPp/42">시민 조례안</a></td>' +
       '<td data-th="자치단체">경상북도 김천시</td><td data-th="공고번호">제2026-12호</td>' +
@@ -55,6 +56,7 @@ test("area notice refresh is local, cached briefly, and force refresh bypasses s
     const first = await readLatestNotices(null, { ...area, refresh: true });
     const cached = await readLatestNotices(null, area);
     assert.equal(first.scope, "local");
+    assert.equal(first.items[0].department,"총무과");
     assert.equal(first.items[0].region, "경상북도 김천시");
     assert.deepEqual(cached.items, first.items);
     assert.equal(fetches, 1);

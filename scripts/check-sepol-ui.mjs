@@ -90,7 +90,7 @@ try {
     new URL(request.url()).searchParams.get("refresh") === "1",
   );
   const policyRequest=page.waitForRequest(r=>r.url().includes("/api/regional-policies?")&&r.url().includes("refresh=1"));
-  await page.click("[data-action=refresh-local-notices]");
+  await page.$eval("[data-action=refresh-local-notices]",b=>b.click());
   await policyRequest;
   await refreshed;
   await page.waitForFunction(() =>
@@ -177,7 +177,7 @@ try {
   results.push("거제·상주·김천 공고 검색과 최신 공고 6건");
   // One synthetic local opinion, removed by exact UUID after the test.
   await page.click(".site-header [data-view=write]");
-  await page.click("[data-action=choose-feedback-location]");
+  await page.$eval("[data-action=choose-feedback-location]",b=>b.click());
   await page.waitForFunction(() => document.querySelector("#neighborhood-province").options.length > 2);
   await page.select("#neighborhood-province", "경상북도");
   await page.select("#neighborhood-district", "김천시");

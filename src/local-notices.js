@@ -1,3 +1,4 @@
+import districtCodes from "../data/notice-codes.json" with {type:"json"};
 export const LOCAL_NOTICE_SOURCE = "https://opinion.lawmaking.go.kr/gcom/sgLmPp";
 const MAX_HTML = 2_000_000;
 const entities = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
@@ -71,7 +72,11 @@ const provinceCodes = {
 export async function fetchLocalNoticesForArea(district, province) {
   const name = district.replace(/\s/g,"").replace(/^(.+?시).+구$/,"$1");
   const term = province==="세종특별자치시" ? "세종" : name;
-  const query = new URLSearchParams({lsNm:term,cptOfiOrgCd:provinceCodes[province]+"0000"});
+  const query = new URLSearchParams({cptOfiOrgCd:provinceCodes[province]+"0000"});
+  // Prefer the authority filter even for titles that omit the city name.
+  const code=districtCodes[province+" "+name];
+  if(code)query.set("lblReqrOrgCd",code);
+  else query.set("lsNm",term);
   const items=await fetchLocalNotices("?"+query);
   // The source sometimes omits the province for homonymous districts.
   return items.map(p=>p.region===name ? {...p,region:province+" "+name}:p);

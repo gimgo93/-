@@ -1,3 +1,4 @@
+import {enrich,noticeFields} from "./detail-fields.js";
 import snapshot from "../data/local-notices.json" with { type: "json" };
 import { fetchLocalNotice, fetchLocalNotices, fetchLocalNoticesForArea, localNoticeNumber, localNoticePolicy } from "./local-notices.js";
 import { isOfficialArea, noticeArea, noticeMatchesArea } from "./notice-areas.js";
@@ -55,8 +56,9 @@ export async function readLatestNotices(ctx, {
     const selected = scoped
       ? fetched.filter((item) => noticeMatchesArea(item, province, district))
       : fetched;
-    const items = [...new Map(selected.map(item=>[item.id,item])).values()]
+    const selectedRows = [...new Map(selected.map(item=>[item.id,item])).values()]
       .sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)).slice(0, 6).map((item) => withArea(localNoticePolicy(item)));
+    const items=await Promise.all(selectedRows.map(p=>enrich(p,noticeFields,cached?.items.find(old=>old.id===p.id))));
     const latest = {
       status: "live",
       scope: scoped ? "local" : "nationwide",

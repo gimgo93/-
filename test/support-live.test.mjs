@@ -11,6 +11,7 @@ test("support refresh bypasses both caches, handles a new year, isolates fallbac
   let calls=0;
   try{
     globalThis.fetch=async (url,opts)=>{
+      if(url.includes("Detail.do"))return new Response('<span class="s_title">사업개요</span><div>개요 ☞ 소상공인 ☞ 시설비 지원</div>');
       calls++;
       const city=new URL(url).searchParams.get("keyword");
       if(city && calls>4)throw Error("offline");
@@ -19,6 +20,7 @@ test("support refresh bypasses both caches, handles a new year, isolates fallbac
     };
     const initial=await readSupport(db,scope);
     assert.equal(initial.items.length,2);
+    assert.equal(initial.items[0].summary,'시설비 지원');
     assert.equal(initial.items[0].district,"김천시");
     assert.deepEqual(await readSupport(db,scope),initial);
     assert.equal(calls,2);

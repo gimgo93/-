@@ -1,3 +1,4 @@
+import {enrich,supportFields} from "./detail-fields.js";
 import {labels,parseSupport} from "./support-parser.js";
 import {regionalPolicies,supportPolicy,supportRetrievedAt} from "./regional-support.js";
 import {isOfficialArea} from "./notice-areas.js";
@@ -44,8 +45,9 @@ async function load(db,province,city,refresh){
   try{
     const entries=await fetchList(labels[province]?.[1],city);
     const fetchedAt=new Date().toISOString();
-    const items=entries.filter(p=>!province || (p.province===province && p.district===city))
+    const rows=entries.filter(p=>!province || (p.province===province && p.district===city))
       .map(p=>supportPolicy(p,fetchedAt)).sort((a,b)=>b.publishedAt.localeCompare(a.publishedAt)||b.id.localeCompare(a.id));
+    const items=await Promise.all(rows.map((p,i)=>i<4?enrich(p,supportFields,cached?.items.find(old=>old.id===p.id)):p));
     const result={status:"live",fetchedAt,items};
     if(db){
       await init(db);
