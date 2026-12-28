@@ -329,7 +329,7 @@ function updateMapSelection(id, html) {
 function mountMap({ rows, groups, area, policy }) {
   const container = $("#policy-map");
   if (!container || !window.L) return;
-  map = L.map(container, { scrollWheelZoom: false }).setView([36.3, 127.7], 7);
+  map = L.map(container, { scrollWheelZoom: false, zoomAnimation: false, fadeAnimation: false, markerZoomAnimation: false }).setView([36.3, 127.7], 7);
   const tile = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 18,
     attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
@@ -953,7 +953,7 @@ function details(id) {
 }
 function render() {
   if (map) {
-    map.remove();
+    map.stop(); map.remove();
     map = null;
   }
   const active = document.activeElement;
