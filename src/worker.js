@@ -1,3 +1,4 @@
+import {readSupport,lookupSupport} from "./support-live.js";
 import {ensureDiscussion,discussion,parsePoll,pollFields,pollResult} from "./discussion.js";
 import { regionalPolicies, supportRetrievedAt } from "./regional-support.js";
 import { getCatalog, readPublicFeed } from "./catalog.js";
@@ -48,11 +49,18 @@ async function api(request, env, url, ctx) {
   const catalog = getCatalog();
   if (url.pathname === "/app/api/policies" && request.method === "GET")
     return json({ ...catalog, regionalPolicies, supportRetrievedAt, localNotices });
-  if (url.pathname === "/app/api/local-notices" && request.method === "GET") {
+  const supportId=url.pathname.match(/^\/app\/api\/regional-policies\/(biz-PBLN_\d{15})$/)?.[1];
+  if(supportId && request.method==="GET"){
+    const item=await lookupSupport(env.APP_DB,supportId);
+    return item?json(item):json({error:"저장된 지원사업을 찾지 못했어요"},404);
+  }
+  if (["/app/api/local-notices","/app/api/regional-policies"].includes(url.pathname) && request.method === "GET") {
     const province = url.searchParams.get("province") || "";
     const district = url.searchParams.get("district") || "";
     if (!!province !== !!district || (province && !isOfficialArea(province, district)))
       return json({ error: "시·군·구 선택을 확인해 주세요" }, 400);
+    if(url.pathname.endsWith("/regional-policies"))
+      return json(await readSupport(env.APP_DB,{province,district,refresh:url.searchParams.get("refresh")==="1"}));
     return json(await readLatestNotices(ctx, {
       refresh: url.searchParams.get("refresh") === "1",
       db: env.APP_DB,
@@ -168,7 +176,7 @@ async function api(request, env, url, ctx) {
   const poll=parsePoll(input?.poll);
   if(poll===false) return json({error:"질문과 서로 다른 선택지 2~6개를 입력해 주세요"},400);
   const policy = catalog.policies.find((item) => item.id === input?.policyId) ??
-    regionalPolicies.find((item) => item.id === input?.policyId) ??
+    (/^biz-PBLN_\d{15}$/.test(input?.policyId)?await lookupSupport(db,input.policyId):null) ??
     localNotices.find((item) => item.id === input?.policyId);
   if (!input?.neighborhoodCode)
     return json({ error: "의견을 남길 읍·면·동을 골라 주세요" }, 400);

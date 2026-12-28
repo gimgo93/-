@@ -45,6 +45,7 @@ try {
   });
   const verifyDirectory = async () => {
     await page.waitForSelector("#latest-notice-list article");
+    await page.waitForSelector(".policy-tools .refresh-btn:enabled");
     const report=await page.evaluate(async()=>{
       const d=await fetch("/app/api/policies").then(r=>r.json());
       const required=[...d.policies,...d.regionalPolicies,...d.localNotices].map(p=>p.id);
@@ -88,7 +89,9 @@ try {
   const refreshed = page.waitForRequest((request) =>
     new URL(request.url()).searchParams.get("refresh") === "1",
   );
+  const policyRequest=page.waitForRequest(r=>r.url().includes("/api/regional-policies?")&&r.url().includes("refresh=1"));
   await page.click("[data-action=refresh-local-notices]");
+  await policyRequest;
   await refreshed;
   await page.waitForFunction(() =>
     document.querySelector("[data-action=refresh-local-notices]")?.disabled === false,

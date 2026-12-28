@@ -1105,3 +1105,13 @@ body dialog{margin:auto;padding:24px;width:min(680px,94vw);background:white;bord
  #workspace .refresh-btn{align-self:flex-start}
  #workspace .section-shortcuts .chip-btn{flex:1;padding:8px 4px}
 }
+
+.policy-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#support-status{margin:-6px 0 14px}
+.policy-tools .refresh-btn{font-weight:500}
+#workspace .refresh-btn:disabled{cursor:wait;opacity:.7}
+@media(max-width:580px){
+  #workspace [aria-labelledby=reviewed-heading] .section-header{display:grid}
+  #workspace .policy-tools{flex-wrap:wrap}
+  #workspace .policy-tools button{font-size:13px}
+}

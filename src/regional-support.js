@@ -2,7 +2,7 @@ import snapshot from "../data/regional-support.json" with {type:"json"};
 import { noticeArea } from "./notice-areas.js";
 
 export const supportRetrievedAt = snapshot.retrievedAt;
-export const regionalPolicies = snapshot.items.map(item=>{
+export function supportPolicy(item, retrievedAt){
   const {id,title,field,period,registered,agency,province,district}=item;
   const region=[province,district].filter(Boolean).join(" ");
   const dates=period.match(/^(\d{4}-\d{2}-\d{2})\s*~\s*(\d{4}-\d{2}-\d{2})$/);
@@ -13,7 +13,8 @@ export const regionalPolicies = snapshot.items.map(item=>{
     sourceUrl:"https://www.bizinfo.go.kr/sii/siia/selectSIIA200Detail.do?pblancId="+id,
     summary:"신청기간 · "+period, audience:"지원 대상과 요건은 사업 공고에서 확인",
     statusNote:"등록일 기준 공고이며 신청 가능 여부는 원문에서 확인",
-    reviewedAt:supportRetrievedAt.slice(0,10), locations:[], mapArea:noticeArea({region,title}),
+    reviewedAt:retrievedAt.slice(0,10), locations:[], mapArea:noticeArea({region,title}),
     ...(dates?{activeFrom:dates[1],deadlineAt:dates[2]}:{}),
   };
-});
+}
+export const regionalPolicies = snapshot.items.map(item=>supportPolicy(item,supportRetrievedAt));
